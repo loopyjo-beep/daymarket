@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - name: Fetch ECOS USD/KRW
         env:
           ECOS_KEY: ${{ secrets.ECOS_KEY }}
@@ -27,5 +27,7 @@ jobs:
         run: |
           git config user.name "fx-bot"
           git config user.email "fx-bot@users.noreply.github.com"
+          # 키가 없어 환율 파일을 만들지 않은 날은 커밋할 것이 없으므로 실패로 끝내지 않는다
+          [ -f data/usdkrw.json ] || { echo "환율 파일 없음(ECOS_KEY 미등록): 커밋 건너뜀"; exit 0; }
           git add data/usdkrw.json
           git diff --cached --quiet || (git commit -m "환율 갱신 $(date -u +%F)" && git pull --rebase origin main && git push)
