@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>그때 샀다면 · 데이마켓</title>
-<meta name="description" content="그 주식, 그때 샀다면 지금 얼마일까요? 종목과 날짜만 고르면 원화로 바로 계산해 드려요. 미국 주식은 환율까지 반영합니다.">
+<title>살껄말껄 · 그때 샀다면 지금 얼마</title>
+<meta name="description" content="그 주식, 그때 샀다면 지금 얼마일까요? 살껄말껄에서 종목과 날짜만 고르면 원화로 바로 계산해 드려요. 미국 주식은 환율까지 반영합니다.">
 <meta property="og:title" content="그 주식, 그때 샀다면 지금 얼마일까?">
 <meta property="og:description" content="종목과 날짜만 고르면 바로 계산. 미국 주식은 환율까지.">
 <!-- 이름을 바꾸면 title, og:site_name, manifest.webmanifest, capacitor.config.json도 함께 고친다(CLAUDE.md 참고) -->
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="데이마켓">
+<meta property="og:site_name" content="살껄말껄">
 <meta property="og:url" content="https://loopyjo-beep.github.io/daymarket/">
 <meta property="og:image" content="https://loopyjo-beep.github.io/daymarket/og.png">
 <meta property="og:image:width" content="1200">
@@ -177,7 +177,7 @@ select{width:100%;height:52px;padding:0 10px;border:1.5px solid var(--line);bord
 </head>
 <body>
 <main>
-<div class="top"><div class="logo">day<i>market</i></div><div class="demo">시세 확인 중</div></div>
+<div class="top"><div class="logo">살껄<i>말껄</i></div><div class="demo">시세 확인 중</div></div>
 
 <section class="view active" id="view-calc">
 <p class="eyebrow">투자 타임머신</p>
@@ -496,7 +496,7 @@ const MockProvider=(()=>{
    앱(안드로이드)이나 파일로 열었을 때는 데이터를 웹 주소에서 가져온다. */
 /* 브랜드: 화면 안 문구(공유 제목·파일 이름·공유 문장)는 여기만 고친다.
    저장 키(daymarket_*)는 이름을 바꿔도 그대로 둔다. 바꾸면 사용자가 저장해 둔 결과가 사라진다. */
-const BRAND={name:'데이마켓',file:'daymarket'};
+const BRAND={name:'살껄말껄',file:'salkkeolmalkkeol'};
 const DATA_BASE=(window.Capacitor||location.protocol==='file:')?'https://loopyjo-beep.github.io/daymarket/':'';
 const PriceAPI=(()=>{
   let idx=null,loading=null;const files={};
@@ -810,7 +810,7 @@ function paintPeak(){
   $('ddRow').textContent=atPeak?'최고점':pct(dd);$('ddRow').className=atPeak?'':cls(dd);
 }
 /* ===== v6: 측정 ===== 
-   GC_SITE에 GoatCounter 코드(예: 'daymarket')를 넣으면 켜진다. 비어 있으면 콘솔에만 남긴다.
+   GC_SITE에 GoatCounter 코드(예: 'salkkeolmalkkeol')를 넣으면 켜진다. 비어 있으면 콘솔에만 남긴다.
    이벤트: visit, revisit_7d, calc_kr/us, view_peak/fx/rank, rank_more, detail_open, cur_usd/krw,
            alert_click, share_click, save_click, daily_click, duel_run,
            nav_<화면>, fxr_entry_home, fxr_open, fxr_calc, fxr_mode_rate, fxr_return, fxr_alert_click, fxr_share */

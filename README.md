@@ -1,4 +1,4 @@
-# daymarket (베타)
+# 살껄말껄 (베타, 옛 이름 daymarket)
 
 "그때 샀다면 지금 얼마일까?"를 원화와 환율까지 반영해 계산합니다.
 웹: https://loopyjo-beep.github.io/daymarket/
@@ -52,12 +52,12 @@ Settings > Secrets and variables > Actions > New repository secret
 키를 등록한 뒤 Actions 탭에서 update-prices, update-fx를 한 번씩 수동 실행하면 데이터가 생깁니다. 국내 첫 실행은 2010년부터 받느라 1시간 안팎 걸릴 수 있습니다.
 
 ## 안드로이드 앱
-- 코드를 올릴 때마다 Actions의 android가 자동으로 돌고, Releases의 "안드로이드 테스트 빌드"에 `daymarket-debug.apk`가 올라갑니다.
+- 코드를 올릴 때마다 Actions의 android가 자동으로 돌고, Releases의 "안드로이드 테스트 빌드"에 `salkkeolmalkkeol-debug.apk`가 올라갑니다.
 - 휴대폰에서 그 파일을 받아 설치하면 됩니다. 설치할 때 "출처를 알 수 없는 앱 허용"을 한 번 켜야 합니다.
 - 앱은 화면만 안에 들어 있고, 시세·환율은 위 웹 주소에서 매번 받아 옵니다. 데이터가 갱신되면 앱을 다시 설치하지 않아도 반영됩니다.
 
 ### Play 스토어에 올리려면 (나중에)
 1. Google Play 개발자 계정(US$25, 한 번만)
-2. 서명 키를 만들어 비밀값 4개 등록: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. 등록하면 android 빌드가 스토어용 `daymarket-release.aab`도 만듭니다(Actions 실행 결과의 Artifacts).
+2. 서명 키를 만들어 비밀값 4개 등록: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. 등록하면 android 빌드가 스토어용 `salkkeolmalkkeol-release.aab`도 만듭니다(Actions 실행 결과의 Artifacts).
 3. 2023-11-13 이후 만든 개인 계정은 테스터 12명이 14일 연속 참여하는 비공개 테스트를 거쳐야 정식 출시를 신청할 수 있습니다.
 4. 신규 앱은 Android 16(API 36) 이상을 대상으로 해야 합니다. 이 프로젝트는 Capacitor 8로 API 36을 대상으로 빌드합니다.

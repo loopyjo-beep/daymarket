@@ -1,6 +1,6 @@
 {
-  "appId": "io.github.loopyjobeep.daymarket",
-  "appName": "데이마켓",
+  "appId": "io.github.loopyjobeep.salkkeolmalkkeol",
+  "appName": "살껄말껄",
   "webDir": "www",
   "android": {
     "backgroundColor": "#f2f4f6"
