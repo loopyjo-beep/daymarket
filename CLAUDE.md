@@ -16,7 +16,7 @@
 ## 구조
 - `index.html`: 화면 전체(HTML·CSS·JS 한 파일). 웹과 앱이 같은 파일을 쓴다.
 - `data/prices/<종목>.json`, `data/prices/index.json`: 시세. `data/usdkrw.json`: 한국은행 환율. 모두 Actions가 만든다.
-- `scripts/fetch-prices.mjs`: 국내는 KRX OPEN API(없으면 금융위원회), 미국은 Tiingo(없으면 Marketstack).
+- `scripts/fetch-prices.mjs`: 국내는 KRX OPEN API로 2010년부터 받되, KRX가 종료되는 2027-01-29 뒤(`KRX_UNTIL`)나 KRX 키가 없으면 공공데이터포털 금융위원회_주식시세정보(`_V3`)로 이어받는다. 미국은 Tiingo(없으면 Marketstack).
 - `scripts/fetch-usdkrw.mjs`: 한국은행 ECOS 원/달러 매매기준율.
 - `scripts/build-web.mjs`: 앱에 넣을 `www/`를 만든다. 새 정적 파일을 앱에서도 써야 하면 여기 FILES에 넣는다.
 - `.github/workflows/`: update-prices(평일 14:10 KST), update-fx(평일 12:10·18:10 KST), android(디버그 APK를 Releases "android-latest"에 올림).
@@ -41,6 +41,8 @@
 ## 데이터 원칙 (2026-11-21 결정)
 - 무료 공식 API로 수요를 확인한다. 광고·유료 기능을 붙이기 전, 또는 언론·대형 커뮤니티 노출이나 월 방문 1,000회를 넘기기 전에 상업 이용이 되는 유료 데이터로 바꾼다.
 - 데이터 제공처가 요청하면 해당 데이터를 바로 내린다.
+- 금융위원회_주식시세정보는 2026-12-17부터 공공누리 제1유형(출처표시)이다. 출처를 밝히면 상업 이용도 된다. 단, KRX OPEN API로 받은 과거 구간에는 KRX 약관(비상업, 제3자 제공 금지)이 적용된다.
+- 공공데이터포털 키는 일반 인증키의 Decoding 값을 쓴다(스크립트가 한 번 인코딩한다).
 
 ## 작업 방식
 - 수정한 뒤 확인: `python3 -m http.server 8000`으로 띄워 브라우저로 보거나, headless Chrome으로 콘솔 오류와 화면을 확인한다.
