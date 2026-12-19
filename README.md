@@ -17,7 +17,7 @@
 ## 데이터 출처
 | 항목 | 출처 | 비용 | 범위 |
 |---|---|---|---|
-| 국내 주가 | 한국거래소(KRX) OPEN API 유가증권·코스닥 일별매매정보 | 무료(키당 하루 10,000건) | 2010년 1월 ~ 전일 |
+| 국내 주가 | 한국거래소(KRX) OPEN API 유가증권·코스닥 일별매매정보(2027-01-29 종료 예정) → 이후 공공데이터포털 금융위원회_주식시세정보(공공누리 제1유형, 출처표시) | 무료(KRX 키당 하루 10,000건, 공공데이터포털 개발계정 하루 10,000건) | KRX 2010년 1월 ~, 공공데이터포털 시작일 미확인 |
 | 미국 주가 | Tiingo(무료 플랜, 내부 사용만 허용). 키가 없으면 Marketstack | 무료 / Marketstack Basic 월 9.99달러 | 2000년 1월(상장 이후) ~ 전 거래일 |
 | 환율 | 한국은행 ECOS 매매기준율, 없으면 ECB(Frankfurter) | 무료 | 2010년 이후 |
 
@@ -48,6 +48,7 @@ Settings > Secrets and variables > Actions > New repository secret
 | `TIINGO_KEY` | tiingo.com 무료 가입 → 우측 상단 계정 메뉴 → API → Token 복사. 미국 종목은 이 키를 우선 사용(상장 이후 전체 종가). 무료·개인 플랜은 내부 사용만 허용되므로 공개 출시 전 라이선스 확인 | 아래 Marketstack 키로 대체, 둘 다 없으면 미국 종목이 가상 주가로 남음 |
 | `MARKETSTACK_KEY` | marketstack.com 대시보드의 API Access Key(무료 1년, Basic 10년). `TIINGO_KEY`가 없을 때만 사용 | 미국 종목이 가상 주가로 남음 |
 | `ECOS_KEY` | ecos.bok.or.kr/api 인증키 신청 | 환율은 ECB 기준으로 표시 |
+| `DATA_GO_KR_KEY` | data.go.kr 로그인 → "금융위원회_주식시세정보" 활용신청(자동승인) → 마이페이지 활용신청 현황의 일반 인증키 **Decoding** 값 | KRX 종료(2027-01-29) 뒤 국내 시세가 갱신되지 않음 |
 
 키를 등록한 뒤 Actions 탭에서 update-prices, update-fx를 한 번씩 수동 실행하면 데이터가 생깁니다. 국내 첫 실행은 2010년부터 받느라 1시간 안팎 걸릴 수 있습니다.
 

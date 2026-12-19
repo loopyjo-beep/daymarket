@@ -27,13 +27,17 @@ const KR_KEY = process.env.DATA_GO_KR_KEY;
 const KRX_KEY = process.env.KRX_AUTH_KEY;
 let KRX_BASE = process.env.KRX_BASE || 'https://data-dbg.krx.co.kr/svc/apis/sto';
 const KRX_START = process.env.KRX_START || '2010-01-04';
+// KRX OPEN API는 2027-01-29에 종료된다(KRX 공지 2026-12-14). 그 뒤에는 공공데이터포털(금융위원회_주식시세정보)로 이어서 받는다
+const KRX_UNTIL = process.env.KRX_UNTIL || '2027-01-29';
 const KRX_MAX_CALLS = +(process.env.KRX_MAX_CALLS || 9000);
 const US_YEARS = +(process.env.US_YEARS || 10);
 const US_KEY = process.env.MARKETSTACK_KEY;
 const TIINGO_KEY = process.env.TIINGO_KEY;
 const TIINGO_BASE = process.env.TIINGO_BASE || 'https://api.tiingo.com';
 const US_START = process.env.US_START || '2000-01-01'; // 환율 데이터 시작(2000)에 맞춤. Tiingo는 이 날짜와 상장일 중 늦은 날부터 준다
-const KR_BASE = process.env.KR_BASE || 'https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService';
+// 공공데이터포털 주소는 버전이 바뀐다(2026-12 기준 _V3). 앞에서부터 시도해 응답하는 주소를 쓴다
+const KR_BASES = [process.env.KR_BASE, 'https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V3', 'https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService'].filter(Boolean);
+let KR_BASE = KR_BASES[0];
 const US_BASE = process.env.US_BASE || 'https://api.marketstack.com/v2';
 const KR_START = process.env.KR_START || '2020-01-01';
 
@@ -104,7 +108,16 @@ async function fetchKR(sym, from, to) {
       serviceKey: KR_KEY, resultType: 'json', numOfRows: '1000', pageNo: String(page),
       likeSrtnCd: sym, beginBasDt: from.replace(/-/g, ''), endBasDt: to.replace(/-/g, ''),
     });
-    const j = await getJSON(`${KR_BASE}/getStockPriceInfo?${q}`, `KR ${sym} p${page}`);
+    let j;
+    for (let k = 0; ; k++) {
+      try { j = await getJSON(`${KR_BASE}/getStockPriceInfo?${q}`, `KR ${sym} p${page}`); break; }
+      catch (e) {
+        const next = KR_BASES[KR_BASES.indexOf(KR_BASE) + 1];
+        if (page > 1 || !next) throw e;
+        console.warn(`공공데이터포털 주소 실패(${e.message}). 다음 주소로 다시 시도: ${next}`);
+        KR_BASE = next;
+      }
+    }
     const head = j?.response?.header;
     if (head && head.resultCode !== '00') throw new Error(`KR ${sym}: ${head.resultCode} ${head.resultMsg}`);
     const body = j?.response?.body || {};
@@ -205,7 +218,7 @@ async function save(sym, name, market, source, merged, splits) {
 // 국내
 const kr = SYMBOLS.filter(x => x[2] === 'KR');
 const yesterday = addDays(today, -1);
-if (KRX_KEY) {
+if (KRX_KEY && today <= KRX_UNTIL) {
   const stateFile = `${DIR}/_krx_state.json`;
   let state = {}; try { state = JSON.parse(await readFile(stateFile, 'utf8')); } catch { /* 처음 */ }
   if (process.env.KR_BACKFILL === '1') state = {};
@@ -257,7 +270,9 @@ if (KRX_KEY) {
       const rows = await fetchKR(sym, from, today);
       const merged = merge(prev, rows);
       const splits = detectSplitsKR(sym, merged.d, merged.c);
-      await save(sym, name, 'KR', '금융위원회 주식시세정보(공공데이터포털)', merged, splits);
+      // KRX로 받아 둔 과거 구간에 이어 붙이는 경우 출처를 둘 다 적는다
+      const src = /KRX/.test(prev?.source || '') ? '한국거래소(KRX) OPEN API + 금융위원회 주식시세정보(공공데이터포털)' : '금융위원회 주식시세정보(공공데이터포털)';
+      await save(sym, name, 'KR', src, merged, splits);
     } catch (e) { console.error(`  실패: ${e.message}`); results.fail.push(sym); }
     await sleep(300);
   }
