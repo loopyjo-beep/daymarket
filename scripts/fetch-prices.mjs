@@ -239,7 +239,7 @@ if (KRX_KEY && today <= KRX_UNTIL) {
     rows[s] = [];
   }
   let d = state.last ? addDays(state.last, 1) : KRX_START;
-  let calls = 0, days = 0, lastDone = state.last || null, failed = false;
+  let calls = 0, days = 0, lastDone = state.last || null, failed = false, pendingFrom = null;
   const flush = async () => {
     for (const [s, name] of kr) {
       const merged = merge(prevs[s], rows[s]);
@@ -259,6 +259,8 @@ if (KRX_KEY && today <= KRX_UNTIL) {
     try {
       const [a, b] = await Promise.all([krxDay('stk_bydd_trd', d), krxDay('ksq_bydd_trd', d)]);
       calls += 2;
+      // 최근 날짜가 비어 있으면 휴장일이거나 아직 공개 전이다(KRX는 다음 영업일 아침에 공개). 처리 완료로 넘기지 않고 다음 실행에서 다시 본다
+      if (!a.length && !b.length && d >= addDays(today, -7) && !pendingFrom) { pendingFrom = d; console.log(`  ${d} 데이터 없음(휴장일이거나 아직 공개 전). 다음 실행에서 다시 확인`); }
       for (const it of [...a, ...b]) {
         const code = krxCode(it);
         if (rows[code]) rows[code].push([d, parseFloat(String(it.TDD_CLSPRC).replace(/,/g, ''))]);
@@ -268,6 +270,7 @@ if (KRX_KEY && today <= KRX_UNTIL) {
     } catch (e) { console.error(`  ${d} 실패: ${e.message}`); failed = true; break; }
     await sleep(+(process.env.KRX_SLEEP ?? 80));
   }
+  if (pendingFrom && (!lastDone || lastDone >= pendingFrom)) lastDone = addDays(pendingFrom, -1);
   await flush();
   console.log(`  KRX 끝: ${calls}회 호출, 마지막 처리일 ${lastDone}${failed ? ' (중간 실패, 다음 실행에서 이어받음)' : ''}`);
   if (failed && !results.ok.length) results.fail.push('KRX');
