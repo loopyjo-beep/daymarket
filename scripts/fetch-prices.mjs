@@ -24,7 +24,7 @@ const SYMBOLS = [
 const DIR = 'data/prices';
 const KR_KEY = process.env.DATA_GO_KR_KEY;
 const KRX_KEY = process.env.KRX_AUTH_KEY;
-let KRX_BASE = process.env.KRX_BASE || 'https://data-dbg.krx.co.kr/svc/apis/sto';
+const KRX_BASE = process.env.KRX_BASE || 'https://data-dbg.krx.co.kr/svc/apis/sto';
 const KRX_START = process.env.KRX_START || '2010-01-04';
 // KRX OPEN API는 2027-01-29에 종료된다(KRX 공지 2026-12-14). 그 뒤에는 공공데이터포털(금융위원회_주식시세정보)로 이어서 받는다
 const KRX_UNTIL = process.env.KRX_UNTIL || '2027-01-29';
@@ -161,8 +161,7 @@ async function krxDay(path, date) {
       if (i < 2) { console.warn(`  KRX 재시도 ${i + 1}/2 ${path} ${date}: ${e.message}`); await sleep(3000 * (i + 1)); }
     }
   }
-  // https가 아예 안 되면 http로 한 번 바꿔 본다(KRX 문서 예시가 http)
-  if (!lastErr.status && KRX_BASE.startsWith('https://')) { KRX_BASE = KRX_BASE.replace('https://', 'http://'); console.warn('  KRX https 실패, http로 전환:', lastErr.message); return krxDay(path, date); }
+  // http로 바꿔 다시 시도하지 않는다. 인증키가 암호화 없이 오가기 때문(2026-12-21 과거 수집 8,850회가 모두 https로 성공)
   throw lastErr;
 }
 
