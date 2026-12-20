@@ -1,4 +1,77 @@
 {
- "symbols": {},
- "updated": "2026-11-20T06:10:52.495Z"
+ "symbols": {
+  "105560": {
+   "name": "KB금융",
+   "market": "KR",
+   "source": "한국거래소(KRX) OPEN API",
+   "first": "2010-01-04",
+   "last": "2026-12-17",
+   "n": 4175
+  },
+  "373220": {
+   "name": "LG에너지솔루션",
+   "market": "KR",
+   "source": "한국거래소(KRX) OPEN API",
+   "first": "2022-01-27",
+   "last": "2026-12-17",
+   "n": 1195
+  },
+  "005930": {
+   "name": "삼성전자",
+   "market": "KR",
+   "source": "한국거래소(KRX) OPEN API",
+   "first": "2010-01-04",
+   "last": "2026-12-17",
+   "n": 4175
+  },
+  "000660": {
+   "name": "SK하이닉스",
+   "market": "KR",
+   "source": "한국거래소(KRX) OPEN API",
+   "first": "2010-01-04",
+   "last": "2026-12-17",
+   "n": 4175
+  },
+  "005380": {
+   "name": "현대차",
+   "market": "KR",
+   "source": "한국거래소(KRX) OPEN API",
+   "first": "2010-01-04",
+   "last": "2026-12-17",
+   "n": 4175
+  },
+  "000270": {
+   "name": "기아",
+   "market": "KR",
+   "source": "한국거래소(KRX) OPEN API",
+   "first": "2010-01-04",
+   "last": "2026-12-17",
+   "n": 4175
+  },
+  "035420": {
+   "name": "NAVER",
+   "market": "KR",
+   "source": "한국거래소(KRX) OPEN API",
+   "first": "2010-01-04",
+   "last": "2026-12-17",
+   "n": 4175
+  },
+  "035720": {
+   "name": "카카오",
+   "market": "KR",
+   "source": "한국거래소(KRX) OPEN API",
+   "first": "2010-01-04",
+   "last": "2026-12-17",
+   "n": 4175
+  },
+  "068270": {
+   "name": "셀트리온",
+   "market": "KR",
+   "source": "한국거래소(KRX) OPEN API",
+   "first": "2010-01-04",
+   "last": "2026-12-17",
+   "n": 4175
+  }
+ },
+ "updated": "2026-12-20T16:23:10.403Z"
 }
