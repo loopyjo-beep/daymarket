@@ -4,9 +4,8 @@
 // 국내: 한국거래소(KRX) OPEN API 유가증권·코스닥 일별매매정보(2010년~전일). 키: KRX_AUTH_KEY
 //       날짜 하나에 시장 전체가 오므로 날짜마다 코스피·코스닥 2번 호출한다(키당 하루 10,000건 한도).
 //       KRX 키가 없고 DATA_GO_KR_KEY만 있으면 금융위원회_주식시세정보(2020년~)를 쓴다.
-// 미국: TIINGO_KEY가 있으면 Tiingo 일별 종가(무료 플랜도 상장 이후 전체, 30년 이상). 종목마다 1번 호출.
-//       Tiingo 무료·개인 플랜은 '내부 사용만' 허용한다. 공개 출시 전 표시 라이선스 계약 또는 출처 교체 필요.
-//       TIINGO_KEY가 없고 MARKETSTACK_KEY만 있으면 Marketstack v2 /eod(무료 1년, Basic 10년)를 쓴다.
+// 미국: MARKETSTACK_KEY로 Marketstack v2 /eod를 쓴다(무료: 1년·비상업, Basic: 10년·상업 이용). 2026-12-21 결정.
+//       TIINGO_KEY가 있으면 Tiingo를 먼저 쓰는 코드가 남아 있지만, 화면 표시 라이선스 비용 때문에 키를 등록하지 않는다.
 //
 // 저장 형식: {"symbol","market","source","updated","d":[날짜...],"c":[원래 종가...],"splits":[[날짜,배수]...]}
 // 액면분할은 가격을 고치지 않고 splits에만 적는다. 화면이 읽을 때 분할 전 가격을 배수로 나눠 맞춘다.
@@ -30,6 +29,9 @@ const KRX_START = process.env.KRX_START || '2010-01-04';
 // KRX OPEN API는 2027-01-29에 종료된다(KRX 공지 2026-12-14). 그 뒤에는 공공데이터포털(금융위원회_주식시세정보)로 이어서 받는다
 const KRX_UNTIL = process.env.KRX_UNTIL || '2027-01-29';
 const KRX_MAX_CALLS = +(process.env.KRX_MAX_CALLS || 9000);
+// 워크플로 제한 시간(240분)에 걸리면 커밋 단계가 돌지 않아 받은 것이 모두 사라진다. 이 시간이 지나면 저장하고 멈춘다
+const KRX_MAX_MINUTES = +(process.env.KRX_MAX_MINUTES || 210);
+const T0 = Date.now();
 const US_YEARS = +(process.env.US_YEARS || 10);
 const US_KEY = process.env.MARKETSTACK_KEY;
 const TIINGO_KEY = process.env.TIINGO_KEY;
@@ -145,16 +147,23 @@ const krxCode = it => {
 };
 async function krxDay(path, date) {
   const url = `${KRX_BASE}/${path}?basDd=${date.replace(/-/g, '')}`;
-  try {
-    const r = await fetch(url, { headers: { AUTH_KEY: KRX_KEY }, signal: AbortSignal.timeout(60000) });
-    const t = await r.text();
-    if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status} ${t.slice(0, 200)}`), { status: r.status });
-    return JSON.parse(t).OutBlock_1 || [];
-  } catch (e) {
-    // https가 안 되면 http로 한 번 바꿔 본다(KRX 문서 예시가 http)
-    if (!e.status && KRX_BASE.startsWith('https://')) { KRX_BASE = KRX_BASE.replace('https://', 'http://'); console.warn('  KRX https 실패, http로 전환:', e.message); return krxDay(path, date); }
-    throw e;
+  // 일시 오류 한 번에 과거 수집 전체가 멈추지 않도록 세 번까지 시도한다
+  let lastErr;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await fetch(url, { headers: { AUTH_KEY: KRX_KEY }, signal: AbortSignal.timeout(60000) });
+      const t = await r.text();
+      if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status} ${t.slice(0, 200)}`), { status: r.status });
+      return JSON.parse(t).OutBlock_1 || [];
+    } catch (e) {
+      lastErr = e;
+      if (e.status && e.status < 500 && e.status !== 429) break; // 키·권한 오류는 다시 해도 같다
+      if (i < 2) { console.warn(`  KRX 재시도 ${i + 1}/2 ${path} ${date}: ${e.message}`); await sleep(3000 * (i + 1)); }
+    }
   }
+  // https가 아예 안 되면 http로 한 번 바꿔 본다(KRX 문서 예시가 http)
+  if (!lastErr.status && KRX_BASE.startsWith('https://')) { KRX_BASE = KRX_BASE.replace('https://', 'http://'); console.warn('  KRX https 실패, http로 전환:', lastErr.message); return krxDay(path, date); }
+  throw lastErr;
 }
 
 // Tiingo: [{date:"2020-08-31T00:00:00.000Z", close(원래 종가), splitFactor(그날 분할 배수, 평소 1)...}]
@@ -246,6 +255,7 @@ if (KRX_KEY && today <= KRX_UNTIL) {
     const w = new Date(d + 'T00:00:00Z').getUTCDay();
     if (w === 0 || w === 6) { lastDone = d; continue; }
     if (calls + 2 > KRX_MAX_CALLS) { console.log(`  호출 한도에 도달해 ${lastDone}까지 저장하고 멈춤. 다음 실행에서 이어받음`); break; }
+    if ((Date.now() - T0) / 60000 > KRX_MAX_MINUTES) { console.log(`  ${KRX_MAX_MINUTES}분이 지나 ${lastDone}까지 저장하고 멈춤. 다음 실행에서 이어받음`); break; }
     try {
       const [a, b] = await Promise.all([krxDay('stk_bydd_trd', d), krxDay('ksq_bydd_trd', d)]);
       calls += 2;
