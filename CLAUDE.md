@@ -16,7 +16,7 @@
 ## 구조
 - `index.html`: 화면 전체(HTML·CSS·JS 한 파일). 웹과 앱이 같은 파일을 쓴다.
 - `data/prices/<종목>.json`, `data/prices/index.json`: 시세. `data/usdkrw.json`: 한국은행 환율. 모두 Actions가 만든다.
-- `scripts/fetch-prices.mjs`: 국내는 KRX OPEN API로 2010년부터 받되, KRX가 종료되는 2027-01-29 뒤(`KRX_UNTIL`)나 KRX 키가 없으면 공공데이터포털 금융위원회_주식시세정보(`_V3`)로 이어받는다. 미국은 Tiingo(없으면 Marketstack).
+- `scripts/fetch-prices.mjs`: 국내는 KRX OPEN API로 2010년부터 받되, KRX가 종료되는 2027-01-29 뒤(`KRX_UNTIL`)나 KRX 키가 없으면 공공데이터포털 금융위원회_주식시세정보(`_V3`)로 이어받는다. 국내 과거 수집은 210분이 지나거나 호출 9,000회에 닿으면 저장하고 멈추며, 이어받으려면 backfill을 고르지 않고 다시 실행한다(backfill=kr은 처음부터 다시 받는다). 미국은 Marketstack(무료 1년·비상업, Basic 10년·상업). Tiingo는 화면 표시 라이선스 비용 때문에 쓰지 않는다(2026-12-21).
 - `scripts/fetch-usdkrw.mjs`: 한국은행 ECOS 원/달러 매매기준율.
 - `scripts/build-web.mjs`: 앱에 넣을 `www/`를 만든다. 새 정적 파일을 앱에서도 써야 하면 여기 FILES에 넣는다.
 - `.github/workflows/`: update-prices(평일 14:10 KST), update-fx(평일 12:10·18:10 KST), android(디버그 APK를 Releases "android-latest"에 올림).
@@ -31,7 +31,7 @@
 - 환율 성적표(`fxrCompute`): U0 = K / r0e, r1e = r1b × (1 − s), 주가 몫 = (U1 − U0) × r0b, 환율 몫 = U1 × (r1b − r0b), 나머지 = 환전 비용, 본전 환율 = K / (U1 × (1 − s)), 환헤지 가정 = K × U1 / U0.
 
 ## 하지 않는 것
-- API 키·비밀번호·토큰을 코드, 커밋, 채팅에 넣지 않는다. 비밀값은 사용자가 GitHub Secrets에 직접 등록한다(`KRX_AUTH_KEY`, `DATA_GO_KR_KEY`, `TIINGO_KEY`, `MARKETSTACK_KEY`, `ECOS_KEY`).
+- API 키·비밀번호·토큰을 코드, 커밋, 채팅에 넣지 않는다. 비밀값은 사용자가 GitHub Secrets에 직접 등록한다(`KRX_AUTH_KEY`, `DATA_GO_KR_KEY`, `MARKETSTACK_KEY`, `ECOS_KEY`).
 - 네이버·구글 금융 화면을 긁는 크롤링을 하지 않는다. 무료 공식 API만 쓴다.
 - 화면 하단 출처 표기를 지우지 않는다.
 - 투자 권유로 읽힐 문구를 쓰지 않는다("사세요", "파세요", "추천 종목", "수익 보장", "지금이 기회" 등). 결과는 "지난 가격으로 계산한 가상 결과"로 표현한다.
