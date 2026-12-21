@@ -210,6 +210,21 @@ function mergeSplits(prev, add) {
   return [...m.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1);
 }
 
+// 점검용: KRX_PROBE="20180504:stk:005930,20130322:ksq:068270" 이면 그날 원자료에서 해당 종목 줄만 출력하고 끝낸다(아무것도 저장하지 않음)
+if (process.env.KRX_PROBE) {
+  if (!KRX_KEY) { console.error('KRX_AUTH_KEY 없음'); process.exit(1); }
+  for (const spec of process.env.KRX_PROBE.split(',').map(s => s.trim()).filter(Boolean)) {
+    const [date, mkt, codes = ''] = spec.split(':');
+    const d = `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}`;
+    const rows = await krxDay(mkt === 'ksq' ? 'ksq_bydd_trd' : 'stk_bydd_trd', d);
+    console.log(`\n[${d} ${mkt}] ${rows.length}줄, 필드: ${rows[0] ? Object.keys(rows[0]).join(',') : '(없음)'}`);
+    const want = codes.split('|');
+    for (const it of rows) if (want.includes(krxCode(it))) console.log('  ' + JSON.stringify(it));
+    await sleep(200);
+  }
+  process.exit(0);
+}
+
 await mkdir(DIR, { recursive: true });
 const today = todayKST();
 let index = { symbols: {} };

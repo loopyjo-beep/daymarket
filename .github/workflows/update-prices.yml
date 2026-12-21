@@ -14,6 +14,10 @@ on:
         description: '과거 기간 다시 받기 (none / us / kr / all)'
         required: false
         default: 'none'
+      probe:
+        description: '점검만(저장 안 함). 예: 20180504:stk:005930,20130322:ksq:068270'
+        required: false
+        default: ''
 permissions:
   contents: write
 concurrency:
@@ -35,6 +39,7 @@ jobs:
           MARKETSTACK_KEY: ${{ secrets.MARKETSTACK_KEY }}
           US_BACKFILL: ${{ (github.event.inputs.backfill == 'us' || github.event.inputs.backfill == 'all') && '1' || '0' }}
           KR_BACKFILL: ${{ (github.event.inputs.backfill == 'kr' || github.event.inputs.backfill == 'all') && '1' || '0' }}
+          KRX_PROBE: ${{ github.event.inputs.probe }}
         run: node scripts/fetch-prices.mjs
       - name: Commit if changed
         run: |
