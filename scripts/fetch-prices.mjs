@@ -1,21 +1,24 @@
-// 지원 종목의 일별 종가를 받아 data/prices/<종목>.json 과 data/prices/index.json 에 저장한다.
-// 실행: KRX_AUTH_KEY=... TIINGO_KEY=... node scripts/fetch-prices.mjs
+// 일별 종가를 받아 data/prices/ 에 저장한다.
+// 실행: KRX_AUTH_KEY=... MARKETSTACK_KEY=... node scripts/fetch-prices.mjs
 //
-// 국내: 한국거래소(KRX) OPEN API 유가증권·코스닥 일별매매정보(2010년~전일). 키: KRX_AUTH_KEY
-//       날짜 하나에 시장 전체가 오므로 날짜마다 코스피·코스닥 2번 호출한다(키당 하루 10,000건 한도).
-//       KRX 키가 없고 DATA_GO_KR_KEY만 있으면 금융위원회_주식시세정보(2020년~)를 쓴다.
+// 국내(2026-12-22부터): 상장 중인 코스피·코스닥 전 종목. 날짜 하나에 시장 전체가 오므로 날짜마다 2번 호출한다.
+//   출처: 한국거래소(KRX) OPEN API 유가증권·코스닥 일별매매정보(2010년~, 2027-01-29 종료, 키당 하루 10,000건).
+//         그 뒤나 KRX 키가 없으면 공공데이터포털 금융위원회_주식시세정보(날짜별 전 종목, 1,000줄씩 나눠 받음).
+//   저장: data/prices/kr/days.json  {"d":[거래일...]}  모든 종목이 같이 쓰는 달력
+//         data/prices/kr/<종목>.json {"v":2,"code","name","market","i0":달력 위치,"c":[원래 종가, 빈 날 null],"splits":[[날짜,배수,종류,메모]...]}
+//         data/prices/kr/list.json   {"s":[[종목,이름,P(코스피)|Q(코스닥),첫날,시가총액(억원),상장폐지 추정일 또는 0]...]} 시가총액 큰 순
+//   기업 행사 보정: 거래소의 전일대비는 기업 행사 날 '기준가' 대비라서, 기준가 = 종가 - 전일대비 가 전날 종가와 다르면
+//         그 비율(전날 종가 ÷ 기준가)만큼 그 전 가격을 나눠 맞춘다(액면분할·병합·무상증자·주식배당·유상증자 권리락).
+//         인적분할은 그날 새로 상장한 회사 주식(주식 수 비율로 찾음)을 그날 종가로 원래 종목에 다시 넣은 것으로 계산한다.
+//         현금배당은 기준가를 바꾸지 않으므로 보정하지 않는다(2023-12-27 삼성전자로 확인).
+//   종류: R 권리락(주식 수 그대로, 기준가만 바뀜) · S 분할·병합 · D 인적분할 · X 비율 확인 필요
 // 미국: MARKETSTACK_KEY로 Marketstack v2 /eod를 쓴다(무료: 1년·비상업, Basic: 10년·상업 이용). 2026-12-21 결정.
 //       TIINGO_KEY가 있으면 Tiingo를 먼저 쓰는 코드가 남아 있지만, 화면 표시 라이선스 비용 때문에 키를 등록하지 않는다.
-//
-// 저장 형식: {"symbol","market","source","updated","d":[날짜...],"c":[원래 종가...],"splits":[[날짜,배수]...]}
-// 액면분할은 가격을 고치지 않고 splits에만 적는다. 화면이 읽을 때 분할 전 가격을 배수로 나눠 맞춘다.
-// 한 종목이 실패해도 나머지는 계속 진행하고, 기존 파일은 지우지 않는다.
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+//       저장 형식: data/prices/<종목>.json {"symbol","market","source","updated","d":[날짜...],"c":[원래 종가...],"splits":[[날짜,배수]...]}
+// 분할은 가격을 고치지 않고 splits에만 적는다. 화면이 읽을 때 그 전 가격을 배수로 나눠 맞춘다.
+import { readFile, writeFile, mkdir, unlink } from 'node:fs/promises';
 
 const SYMBOLS = [
-  ['005930', '삼성전자', 'KR'], ['000660', 'SK하이닉스', 'KR'], ['373220', 'LG에너지솔루션', 'KR'],
-  ['005380', '현대차', 'KR'], ['000270', '기아', 'KR'], ['035420', 'NAVER', 'KR'],
-  ['035720', '카카오', 'KR'], ['068270', '셀트리온', 'KR'], ['105560', 'KB금융', 'KR'],
   ['AAPL', '애플', 'US'], ['MSFT', '마이크로소프트', 'US'], ['NVDA', '엔비디아', 'US'],
   ['TSLA', '테슬라', 'US'], ['AMZN', '아마존', 'US'], ['GOOGL', '알파벳(구글)', 'US'],
   ['META', '메타', 'US'], ['QQQ', '인베스코 QQQ', 'US'], ['SPY', 'SPDR S&P500', 'US'], ['SCHD', '슈왑 미국배당', 'US'],
@@ -80,39 +83,16 @@ function merge(prev, rows) {
   return { d, c: d.map(k => m.get(k)) };
 }
 
-// 국내: 하루 등락 제한(±30%)을 넘는 변화는 정상 거래로 나올 수 없으므로 액면분할·병합·무상증자로 본다.
-// 흔한 배수에 가까울 때만 기록하고, 판단한 내용은 로그로 남긴다.
-const RATIOS = [1.5, 2, 2.5, 3, 4, 5, 10, 20, 25, 50, 100];
-const logged = new Set(); const logOnce = (k, f) => { if (!logged.has(k)) { logged.add(k); f(); } };
-function detectSplitsKR(sym, d, c) {
-  const out = [];
-  for (let i = 1; i < d.length; i++) {
-    const r = c[i - 1] / c[i];
-    const up = r >= 1.45, down = r <= 1 / 1.45;
-    if (!up && !down) continue;
-    const x = up ? r : 1 / r;
-    const best = RATIOS.reduce((a, b) => Math.abs(b - x) < Math.abs(a - x) ? b : a);
-    if (Math.abs(best - x) / best <= 0.12) {
-      const ratio = up ? best : 1 / best;
-      out.push([d[i], ratio]);
-      logOnce(sym + d[i], () => console.log(`  ${sym} ${d[i]} 가격 ${c[i - 1]} → ${c[i]}: 배수 ${ratio}로 보정`));
-    } else {
-      logOnce(sym + d[i], () => console.warn(`  ${sym} ${d[i]} 큰 가격 변화(${c[i - 1]} → ${c[i]})가 있지만 흔한 배수가 아니라 보정하지 않음. 확인 필요`));
-    }
-  }
-  return out;
-}
+const num = v => { const x = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(x) ? x : null; };
 
-async function fetchKR(sym, from, to) {
-  const rows = [];
+// 공공데이터포털: 날짜 하나의 전 종목(코스피·코스닥만). 필드: srtnCd, itmsNm, mrktCtg, clpr, vs(전일대비), lstgStCnt(상장주식수), mrktTotAmt
+async function fscRows(d) {
+  const rows = []; let calls = 0;
   for (let page = 1; ; page++) {
-    const q = new URLSearchParams({
-      serviceKey: KR_KEY, resultType: 'json', numOfRows: '1000', pageNo: String(page),
-      likeSrtnCd: sym, beginBasDt: from.replace(/-/g, ''), endBasDt: to.replace(/-/g, ''),
-    });
+    const q = new URLSearchParams({ serviceKey: KR_KEY, resultType: 'json', numOfRows: '1000', pageNo: String(page), basDt: d.replace(/-/g, '') });
     let j;
-    for (let k = 0; ; k++) {
-      try { j = await getJSON(`${KR_BASE}/getStockPriceInfo?${q}`, `KR ${sym} p${page}`); break; }
+    for (;;) {
+      try { j = await getJSON(`${KR_BASE}/getStockPriceInfo?${q}`, `KR ${d} p${page}`); calls++; break; }
       catch (e) {
         const next = KR_BASES[KR_BASES.indexOf(KR_BASE) + 1];
         if (page > 1 || !next) throw e;
@@ -121,20 +101,21 @@ async function fetchKR(sym, from, to) {
       }
     }
     const head = j?.response?.header;
-    if (head && head.resultCode !== '00') throw new Error(`KR ${sym}: ${head.resultCode} ${head.resultMsg}`);
+    if (head && head.resultCode !== '00') throw new Error(`KR ${d}: ${head.resultCode} ${head.resultMsg}`);
     const body = j?.response?.body || {};
     let items = body.items?.item || [];
     if (!Array.isArray(items)) items = [items];
     for (const it of items) {
-      if (String(it.srtnCd) !== sym) continue;
-      const b = String(it.basDt);
-      rows.push([`${b.slice(0, 4)}-${b.slice(4, 6)}-${b.slice(6, 8)}`, parseFloat(String(it.clpr).replace(/,/g, ''))]);
+      const mkt = String(it.mrktCtg || '').toUpperCase();
+      if (mkt !== 'KOSPI' && mkt !== 'KOSDAQ') continue;
+      rows.push({ code: String(it.srtnCd || '').replace(/\D/g, '').slice(-6), name: String(it.itmsNm || '').trim(), mkt,
+        close: num(it.clpr), chg: num(it.vs), shares: num(it.lstgStCnt), cap: num(it.mrktTotAmt) });
     }
     const total = +body.totalCount || 0;
     if (page * 1000 >= total || !items.length) break;
     await sleep(300);
   }
-  return rows;
+  return { calls, rows };
 }
 
 // KRX: 하루치 시장 전체에서 필요한 종목만 고른다. ISU_CD가 표준코드(KR7005930003)로 오는 경우도 처리
@@ -163,6 +144,13 @@ async function krxDay(path, date) {
   }
   // http로 바꿔 다시 시도하지 않는다. 인증키가 암호화 없이 오가기 때문(2026-12-21 과거 수집 8,850회가 모두 https로 성공)
   throw lastErr;
+}
+// KRX: 날짜 하나의 코스피·코스닥 전 종목을 같은 모양으로 바꾼다
+async function krxRows(d) {
+  const [a, b] = await Promise.all([krxDay('stk_bydd_trd', d), krxDay('ksq_bydd_trd', d)]);
+  const norm = mkt => it => ({ code: krxCode(it), name: String(it.ISU_NM || '').trim(), mkt,
+    close: num(it.TDD_CLSPRC), chg: num(it.CMPPREVDD_PRC), shares: num(it.LIST_SHRS), cap: num(it.MKTCAP) });
+  return { calls: 2, rows: [...a.map(norm('KOSPI')), ...b.map(norm('KOSDAQ'))] };
 }
 
 // Tiingo: [{date:"2020-08-31T00:00:00.000Z", close(원래 종가), splitFactor(그날 분할 배수, 평소 1)...}]
@@ -238,72 +226,164 @@ async function save(sym, name, market, source, merged, splits) {
   okMap[sym] = `${sym} ${merged.d[0]}~${merged.d[merged.d.length - 1]} (${merged.d.length}일)`; results.ok = Object.values(okMap);
 }
 
-// 국내
-const kr = SYMBOLS.filter(x => x[2] === 'KR');
+// 국내: 상장 중인 코스피·코스닥 전 종목
 const yesterday = addDays(today, -1);
-if (KRX_KEY && today <= KRX_UNTIL) {
-  const stateFile = `${DIR}/_krx_state.json`;
-  let state = {}; try { state = JSON.parse(await readFile(stateFile, 'utf8')); } catch { /* 처음 */ }
-  if (process.env.KR_BACKFILL === '1') state = {};
-  const prevs = {}; const rows = {};
-  for (const [s] of kr) {
-    const p = await load(s);
-    // 다른 출처(금융위)로 받은 파일이거나 처음부터 다시 받을 때는 기존 값을 쓰지 않는다
-    prevs[s] = state.last && p && /KRX/.test(p.source || '') ? p : null;
-    rows[s] = [];
-  }
-  let d = state.last ? addDays(state.last, 1) : KRX_START;
-  let calls = 0, days = 0, lastDone = state.last || null, failed = false, pendingFrom = null;
-  const flush = async () => {
-    for (const [s, name] of kr) {
-      const merged = merge(prevs[s], rows[s]);
-      if (!merged.d.length) continue;
-      const splits = detectSplitsKR(s, merged.d, merged.c);
-      await save(s, name, 'KR', '한국거래소(KRX) OPEN API', merged, splits);
-      prevs[s] = { d: merged.d, c: merged.c, source: 'KRX' }; rows[s] = [];
+const KRDIR = `${DIR}/kr`;
+// 2026-12-21까지 쓰던 9종목 파일(data/prices/<종목>.json). 전 종목 과거 수집이 끝나면 지운다
+const KR_LEGACY = ['005930', '000660', '373220', '005380', '000270', '035420', '035720', '068270', '105560'];
+const SRC_KRX = '한국거래소(KRX) OPEN API', SRC_FSC = '금융위원회 주식시세정보(공공데이터포털)';
+const useKRX = !!KRX_KEY && today <= KRX_UNTIL;
+if (useKRX || KR_KEY) {
+  try { await updateKR(useKRX ? 'KRX' : 'FSC'); }
+  catch (e) { console.error(`국내 실패: ${e.message}`); results.fail.push('KR'); }
+} else { console.warn('KRX_AUTH_KEY, DATA_GO_KR_KEY 모두 없음: 국내 종목 건너뜀'); results.skip.push('KR'); }
+
+async function updateKR(src) {
+  await mkdir(KRDIR, { recursive: true });
+  const getDay = src === 'KRX' ? krxRows : fscRows;
+  const MAX_CALLS = src === 'KRX' ? KRX_MAX_CALLS : +(process.env.KR_MAX_CALLS || 9000);
+  let st = null; try { st = JSON.parse(await readFile(`${KRDIR}/_state.json`, 'utf8')); } catch { /* 처음 */ }
+  const fresh = process.env.KR_BACKFILL === '1' || !st || st.v !== 2 || !st.last;
+  let days = [], seen = new Set(), universe = null, srcs = {}, calls = 0;
+  const recs = new Map();
+  if (!fresh) {
+    days = JSON.parse(await readFile(`${KRDIR}/days.json`, 'utf8')).d;
+    seen = new Set(st.seen || []); srcs = st.srcs || {};
+    if (st.backfilling && st.universe) universe = new Set(st.universe);
+    const L = JSON.parse(await readFile(`${KRDIR}/list.json`, 'utf8'));
+    for (const e of L.s) {
+      const f = JSON.parse(await readFile(`${KRDIR}/${e[0]}.json`, 'utf8'));
+      let last = null; for (let k = f.c.length - 1; k >= 0; k--) if (f.c[k] > 0) { last = f.c[k]; break; }
+      recs.set(e[0], { name: f.name, mkt: f.market, i0: f.i0, c: f.c, sp: f.splits || [], last, shares: st.prev?.[e[0]] ?? null, cap: (e[4] || 0) * 1e8 });
     }
-    if (lastDone) await writeFile(stateFile, JSON.stringify({ last: lastDone, updated: new Date().toISOString() }));
+  }
+  let d;
+  if (fresh) {
+    // 처음부터 받는다. 받을 종목 = 가장 최근 거래일에 상장돼 있는 종목(그 뒤 새로 상장하는 종목은 매일 실행에서 더한다)
+    universe = new Set();
+    for (let k = 1, tried = 0; k <= 12 && tried < 6 && !universe.size; k++) {
+      const x = addDays(today, -k); const w = new Date(x + 'T00:00:00Z').getUTCDay();
+      if (w === 0 || w === 6) continue;
+      tried++;
+      const got = await getDay(x); calls += got.calls;
+      for (const r of got.rows) if (r.code && r.close > 0) universe.add(r.code);
+      if (universe.size) console.log(`KR 받을 종목: ${x}에 상장된 ${universe.size}개`);
+    }
+    if (!universe.size) throw new Error('최근 거래일 시세를 찾지 못함');
+    d = src === 'KRX' ? KRX_START : KR_START;
+  } else d = addDays(st.last, 1);
+
+  let backfilling = fresh || !!st?.backfilling, lastDone = fresh ? null : st.last, nDays = 0, failed = false, pendingFrom = null, nEv = 0;
+  const track = code => !universe || universe.has(code);
+
+  // 새로 상장한 종목 중 주식 수 비율로 인적분할 신설 회사를 찾는다: 남은 비율 + 신설 회사 비율들의 합이 정수(보통 1)
+  const findKids = (prevShares, rs, born) => {
+    if (!(prevShares > 0)) return null;
+    const cand = born.filter(b => b.shares > 0 && b.shares / prevShares <= 20).slice(0, 15);
+    const ok = sum => { const k = Math.round(sum); return k >= 1 && Math.abs(sum - k) / k < 0.003; };
+    for (const a of cand) if (ok(rs + a.shares / prevShares)) return [a];
+    for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++)
+      if (ok(rs + (cand[i].shares + cand[j].shares) / prevShares)) return [cand[i], cand[j]];
+    for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++) for (let k = j + 1; k < cand.length; k++)
+      if (ok(rs + (cand[i].shares + cand[j].shares + cand[k].shares) / prevShares)) return [cand[i], cand[j], cand[k]];
+    return null;
   };
-  console.log(`KR(KRX) ${d} ~ ${yesterday}, 이번 실행 최대 ${KRX_MAX_CALLS}회 호출`);
+  const TAG = { R: '권리락', S: '분할·병합', D: '인적분할', X: '확인 필요' };
+  const processDay = (day, byCode) => {
+    const idx = days.length; days.push(day);
+    const born = [];
+    for (const r of byCode.values()) if (!seen.has(r.code)) { seen.add(r.code); if (idx > 0) born.push(r); }
+    const evs = [];
+    for (const r of byCode.values()) {
+      let rec = recs.get(r.code);
+      if (!rec) { if (!track(r.code)) continue; rec = { name: r.name, mkt: r.mkt, i0: idx, c: [], sp: [], last: null, shares: null, cap: 0 }; recs.set(r.code, rec); }
+      while (rec.i0 + rec.c.length < idx) rec.c.push(null);
+      if (rec.last > 0) {
+        const base = r.chg === null ? null : r.close - r.chg;
+        const rp = base > 0 ? rec.last / base : 1;
+        if (Math.abs(rp - 1) >= 0.001) evs.push({ code: r.code, rec, r, rp, prev: rec.last, base, prevShares: rec.shares, rs: rec.shares > 0 && r.shares > 0 ? r.shares / rec.shares : 1 });
+        else if (Math.abs(r.close / rec.last - 1) > 0.35) console.warn(`  ${r.code} ${r.name} ${day} 하루 ${(100 * (r.close / rec.last - 1)).toFixed(0)}% 변화인데 기준가는 그대로(전날 ${rec.last} → ${r.close}). 확인 필요`);
+      }
+      rec.c.push(r.close); rec.last = r.close;
+      if (r.shares > 0) rec.shares = r.shares;
+      if (r.name) rec.name = r.name;
+      rec.mkt = r.mkt; if (r.cap > 0) rec.cap = r.cap;
+    }
+    for (const e of evs) {
+      let ratio = e.rp, type = 'R', note = '';
+      if (Math.abs(e.rs - 1) >= 0.003) {
+        if (Math.abs(e.rp / e.rs - 1) < 0.02) type = 'S';
+        else {
+          const kids = findKids(e.prevShares, e.rs, born.filter(b => b.code !== e.code));
+          if (kids) {
+            ratio = e.rs + kids.reduce((a, k) => a + (k.shares / e.prevShares) * k.close / e.r.close, 0);
+            type = 'D'; note = kids.map(k => `${k.name} ${+(k.shares / e.prevShares).toFixed(6)}주`).join(', ');
+          } else type = 'X';
+        }
+      }
+      ratio = +ratio.toFixed(6); nEv++;
+      e.rec.sp.push(note ? [day, ratio, type, note] : [day, ratio, type]);
+      (type === 'X' ? console.warn : console.log)(`  ${e.code} ${e.rec.name} ${day} ${TAG[type]}: 전날 ${e.prev} · 기준가 ${e.base} · 주식 수 ×${e.rs.toFixed(4)} → 배수 ${ratio}${note ? ` (${note})` : ''}`);
+    }
+  };
+
+  const flush = async () => {
+    const now = new Date().toISOString(), lastIdx = days.length - 1;
+    await writeFile(`${KRDIR}/days.json`, JSON.stringify({ updated: now, d: days }));
+    const L = [];
+    for (const [code, rec] of recs) {
+      if (!rec.c.length) continue;
+      await writeFile(`${KRDIR}/${code}.json`, JSON.stringify({ v: 2, code, name: rec.name, market: rec.mkt, i0: rec.i0, c: rec.c, splits: rec.sp }));
+      const end = rec.i0 + rec.c.length - 1;
+      L.push([code, rec.name, rec.mkt === 'KOSDAQ' ? 'Q' : 'P', days[rec.i0], Math.round((rec.cap || 0) / 1e8), lastIdx - end >= 5 ? days[end] : 0]);
+    }
+    L.sort((a, b) => b[4] - a[4] || (a[0] < b[0] ? -1 : 1));
+    const source = srcs.KRX && srcs.FSC ? `${SRC_KRX} + ${SRC_FSC}` : srcs.FSC ? SRC_FSC : SRC_KRX;
+    await writeFile(`${KRDIR}/list.json`, JSON.stringify({ updated: now, first: days[0], last: days[lastIdx], source, s: L }));
+    await writeFile(`${KRDIR}/_state.json`, JSON.stringify({ v: 2, last: lastDone, updated: now, backfilling, universe: backfilling && universe ? [...universe] : undefined,
+      srcs, seen: [...seen], prev: Object.fromEntries([...recs].filter(([, r]) => r.shares > 0).map(([k, r]) => [k, r.shares])) }));
+    // 과거 수집이 다 끝난 뒤에만 화면이 새 파일을 쓰게 한다(도중에 화면이 옛날 날짜에서 멈춘 시세를 보여 주지 않도록)
+    if (!backfilling) index.kr = { v: 2, list: 'kr/list.json', days: 'kr/days.json', n: L.length, first: days[0], last: days[lastIdx], source, updated: now };
+    return L.length;
+  };
+
+  console.log(`KR(${src}) ${d} ~ ${yesterday}${fresh ? ' (처음부터)' : ''}, 이번 실행 최대 ${MAX_CALLS}회 호출`);
   for (; d <= yesterday; d = addDays(d, 1)) {
     const w = new Date(d + 'T00:00:00Z').getUTCDay();
     if (w === 0 || w === 6) { lastDone = d; continue; }
-    if (calls + 2 > KRX_MAX_CALLS) { console.log(`  호출 한도에 도달해 ${lastDone}까지 저장하고 멈춤. 다음 실행에서 이어받음`); break; }
+    if (days.length && d <= days[days.length - 1]) { lastDone = d; continue; } // 이미 받은 날
+    if (calls + 3 > MAX_CALLS) { console.log(`  호출 한도에 도달해 ${lastDone}까지 저장하고 멈춤. 다음 실행에서 이어받음`); break; }
     if ((Date.now() - T0) / 60000 > KRX_MAX_MINUTES) { console.log(`  ${KRX_MAX_MINUTES}분이 지나 ${lastDone}까지 저장하고 멈춤. 다음 실행에서 이어받음`); break; }
-    try {
-      const [a, b] = await Promise.all([krxDay('stk_bydd_trd', d), krxDay('ksq_bydd_trd', d)]);
-      calls += 2;
+    let got;
+    try { got = await getDay(d); calls += got.calls; }
+    catch (e) { console.error(`  ${d} 실패: ${e.message}`); failed = true; break; }
+    const byCode = new Map(); for (const r of got.rows) if (r.code && r.close > 0) byCode.set(r.code, r);
+    if (!byCode.size) {
       // 최근 날짜가 비어 있으면 휴장일이거나 아직 공개 전이다(KRX는 다음 영업일 아침에 공개). 처리 완료로 넘기지 않고 다음 실행에서 다시 본다
-      if (!a.length && !b.length && d >= addDays(today, -7) && !pendingFrom) { pendingFrom = d; console.log(`  ${d} 데이터 없음(휴장일이거나 아직 공개 전). 다음 실행에서 다시 확인`); }
-      for (const it of [...a, ...b]) {
-        const code = krxCode(it);
-        if (rows[code]) rows[code].push([d, parseFloat(String(it.TDD_CLSPRC).replace(/,/g, ''))]);
-      }
-      lastDone = d; days++;
-      if (days % 250 === 0) { await flush(); console.log(`  ${d}까지 저장 (${calls}회 호출)`); }
-    } catch (e) { console.error(`  ${d} 실패: ${e.message}`); failed = true; break; }
+      if (d >= addDays(today, -7) && !pendingFrom) { pendingFrom = d; console.log(`  ${d} 데이터 없음(휴장일이거나 아직 공개 전). 다음 실행에서 다시 확인`); }
+      lastDone = d; continue;
+    }
+    processDay(d, byCode);
+    srcs[src] = [srcs[src]?.[0] || d, d];
+    lastDone = d; nDays++;
+    if (nDays % 500 === 0) { await flush(); console.log(`  ${d}까지 저장 (${calls}회 호출, ${recs.size}종목, 기업 행사 ${nEv}건)`); }
     await sleep(+(process.env.KRX_SLEEP ?? 80));
   }
+  const completed = !failed && d > yesterday;
   if (pendingFrom && (!lastDone || lastDone >= pendingFrom)) lastDone = addDays(pendingFrom, -1);
-  await flush();
-  console.log(`  KRX 끝: ${calls}회 호출, 마지막 처리일 ${lastDone}${failed ? ' (중간 실패, 다음 실행에서 이어받음)' : ''}`);
-  if (failed && !results.ok.length) results.fail.push('KRX');
-} else if (KR_KEY) {
-  for (const [sym, name] of kr) {
-    try {
-      const prev = await load(sym);
-      const from = prev?.d?.length && process.env.KR_BACKFILL !== '1' ? prev.d[prev.d.length - 1] : KR_START;
-      console.log(`KR(금융위) ${sym} ${name}: ${from} ~ ${today}`);
-      const rows = await fetchKR(sym, from, today);
-      const merged = merge(prev, rows);
-      const splits = detectSplitsKR(sym, merged.d, merged.c);
-      // KRX로 받아 둔 과거 구간에 이어 붙이는 경우 출처를 둘 다 적는다
-      const src = /KRX/.test(prev?.source || '') ? '한국거래소(KRX) OPEN API + 금융위원회 주식시세정보(공공데이터포털)' : '금융위원회 주식시세정보(공공데이터포털)';
-      await save(sym, name, 'KR', src, merged, splits);
-    } catch (e) { console.error(`  실패: ${e.message}`); results.fail.push(sym); }
-    await sleep(300);
+  if (completed) backfilling = false;
+  if (!days.length) { console.log('  KR 받은 거래일 없음'); if (failed) results.fail.push('KR'); return; }
+  if (!nDays && !fresh && !backfilling) { console.log('  KR 새 거래일 없음'); return; }
+  const n = await flush();
+  if (!backfilling) {
+    // 9종목 시절 파일 정리
+    for (const s of KR_LEGACY) { delete index.symbols[s]; try { await unlink(`${DIR}/${s}.json`); } catch { /* 이미 없음 */ } }
+    try { await unlink(`${DIR}/_krx_state.json`); } catch { /* 이미 없음 */ }
   }
-} else { console.warn('KRX_AUTH_KEY, DATA_GO_KR_KEY 모두 없음: 국내 종목 건너뜀'); results.skip.push(...kr.map(x => x[0])); }
+  console.log(`  KR 끝: ${calls}회 호출, ${n}종목, 기업 행사 ${nEv}건, 마지막 처리일 ${lastDone}${backfilling ? ' (과거 수집 진행 중, 다음 실행에서 이어받음)' : ''}${failed ? ' (중간 실패)' : ''}`);
+  okMap.KR = `KR ${n}종목 ${days[0]}~${days[days.length - 1]}${backfilling ? ' (수집 중)' : ''}`; results.ok = Object.values(okMap);
+  if (failed && !nDays) results.fail.push('KR');
+}
 
 // 미국
 const us = SYMBOLS.filter(x => x[2] === 'US');
