@@ -15,8 +15,12 @@
 
 ## 구조
 - `index.html`: 화면 전체(HTML·CSS·JS 한 파일). 웹과 앱이 같은 파일을 쓴다.
-- `data/prices/<종목>.json`, `data/prices/index.json`: 시세. `data/usdkrw.json`: 한국은행 환율. 모두 Actions가 만든다.
-- `scripts/fetch-prices.mjs`: 국내는 KRX OPEN API로 2010년부터 받되, KRX가 종료되는 2027-01-29 뒤(`KRX_UNTIL`)나 KRX 키가 없으면 공공데이터포털 금융위원회_주식시세정보(`_V3`)로 이어받는다. 국내 과거 수집은 210분이 지나거나 호출 9,000회에 닿으면 저장하고 멈추며, 이어받으려면 backfill을 고르지 않고 다시 실행한다(backfill=kr은 처음부터 다시 받는다). 미국은 Marketstack(무료 1년·비상업, Basic 10년·상업). Tiingo는 화면 표시 라이선스 비용 때문에 쓰지 않는다(2026-12-21).
+- 시세(모두 Actions가 만든다):
+  - 국내(2026-12-22부터 상장 중인 코스피·코스닥 전 종목): `data/prices/kr/days.json`(거래일 달력), `kr/list.json`(검색 목록, 시가총액 큰 순), `kr/<종목>.json`(`{"v":2,"i0","c","splits"}`, 달력 i0번째 날부터의 원래 종가, 빈 날 null), `kr/_state.json`(이어받기 상태).
+  - 미국: `data/prices/<종목>.json`(`{"d","c","splits"}`). `data/prices/index.json`: 미국 목록과 국내 목록 위치(`kr`).
+  - 환율: `data/usdkrw.json`(한국은행).
+- `scripts/fetch-prices.mjs`: 국내는 날짜마다 시장 전체를 받는다(KRX OPEN API 2010년~, KRX가 끝나는 2027-01-29 뒤(`KRX_UNTIL`)나 KRX 키가 없으면 공공데이터포털 금융위원회_주식시세정보 `_V3`를 날짜별로). 과거 수집은 210분이 지나거나 호출 9,000회에 닿으면 저장하고 멈추며, 이어받으려면 backfill을 고르지 않고 다시 실행한다(backfill=kr은 처음부터 다시 받는다). 과거 수집이 다 끝나기 전에는 `index.json`에 `kr`을 쓰지 않아 화면이 예전 파일을 계속 쓴다. 미국은 Marketstack(무료 1년·비상업, Basic 10년·상업). Tiingo는 화면 표시 라이선스 비용 때문에 쓰지 않는다(2026-12-21).
+- KRX 원자료 확인: Actions에서 update-prices를 `probe` 입력(예: `20180504:stk:005930,20130322:ksq:068270`)으로 실행하면 그 줄만 로그에 찍고 아무것도 저장하지 않는다.
 - `scripts/fetch-usdkrw.mjs`: 한국은행 ECOS 원/달러 매매기준율.
 - `scripts/build-web.mjs`: 앱에 넣을 `www/`를 만든다. 새 정적 파일을 앱에서도 써야 하면 여기 FILES에 넣는다.
 - `.github/workflows/`: update-prices(평일 14:10 KST), update-fx(평일 12:10·18:10 KST), android(디버그 APK를 Releases "android-latest"에 올림).
@@ -26,7 +30,11 @@
 ## 계산 규칙 (index.html)
 - 환율 순서: `data/usdkrw.json`(ECOS) → Frankfurter(ECB) → 가상 환율(경고 표시).
 - `EX_SPREAD = 0.005`: 살 때 기준율 × 1.005, 팔 때 × 0.995.
-- 액면분할: 시세 파일은 원래 종가 `c`와 `splits`를 저장하고, 화면이 읽을 때 보정한다.
+- 액면분할 등: 시세 파일은 원래 종가 `c`와 `splits`([날짜, 배수, 종류, 메모])를 저장하고, 화면이 읽을 때 그 전 가격을 배수로 나눠 맞춘다.
+  - 국내 배수 = 전날 종가 ÷ 기준가(종가 − 거래소 전일대비). 현금배당은 기준가가 안 바뀌어 보정하지 않는다.
+  - 종류: R 권리락(무상증자·주식배당·유상증자) · S 분할·병합 · D 인적분할(그날 새로 상장한 신설 회사 주식을 주식 수 비율로 찾아, 그날 종가로 원래 종목에 다시 넣은 것으로 계산) · X 비율 확인 필요.
+  - 결과 화면은 보유 기간에 이런 변화가 있으면 안내 문구(`caNote`)를 띄운다.
+- 검색: 국내 전 종목 + 미국 대표 10종목. "같은 돈, 다른 종목" 순위와 칩·오늘의 타임머신은 대표 19종목(`SYMBOLS`)으로 둔다.
 - 시세 파일이 없는 종목은 가상 시세(MockProvider)로 계산하고 상단 배지에 표시한다. 가상 시세를 실제처럼 보이게 만들지 않는다.
 - 환율 성적표(`fxrCompute`): U0 = K / r0e, r1e = r1b × (1 − s), 주가 몫 = (U1 − U0) × r0b, 환율 몫 = U1 × (r1b − r0b), 나머지 = 환전 비용, 본전 환율 = K / (U1 × (1 − s)), 환헤지 가정 = K × U1 / U0.
 
