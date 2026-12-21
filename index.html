@@ -408,6 +408,10 @@ const SYMBOLS=[
  {s:'TSLA',n:'테슬라',m:'US'},{s:'AMZN',n:'아마존',m:'US'},{s:'GOOGL',n:'알파벳(구글)',m:'US'},
  {s:'META',n:'메타',m:'US'},{s:'QQQ',n:'인베스코 QQQ',m:'US'},{s:'SPY',n:'SPDR S&P500',m:'US'},{s:'SCHD',n:'슈왑 미국배당',m:'US'}
 ];
+/* 검색 보조: 영문 상호의 한글 표기(긴 것부터)와 자주 쓰는 줄임말. 국내 코드는 숫자로 시작하는 6자리(2024년부터 영문이 섞인 코드도 있음) */
+const SEARCH_ALIAS=[['케이티앤지','kt&g'],['에이치엠엠','hmm'],['에쓰오일','s-oil'],['에스오일','s-oil'],['엔에이치엔','nhn'],['포스코홀딩스','posco홀딩스'],['포스코','posco'],['네이버','naver'],['에스케이','sk'],['엘지','lg'],['케이티','kt'],['씨제이','cj'],['지에스','gs'],['엘에스','ls'],['에이치디','hd'],['케이비','kb'],['디비','db'],['에이치엘','hl'],['비지에프','bgf'],['오씨아이','oci'],['케이씨씨','kcc'],['디엘','dl'],['에스엠','sm'],['와이지','yg'],['제이와이피','jyp']];
+const SEARCH_NICK={'삼전':'삼성전자','삼전우':'삼성전자우','하닉':'sk하이닉스','하이닉스':'sk하이닉스','현차':'현대차','기아차':'기아','카뱅':'카카오뱅크','삼바':'삼성바이오로직스','엔솔':'lg에너지솔루션','엘엔솔':'lg에너지솔루션','셀트':'셀트리온','한전':'한국전력','포스코':'posco홀딩스','삼물':'삼성물산','삼전자':'삼성전자'};
+const isKRCode=s=>/^\d[0-9A-Z]{5}$/.test(s);
 
 const START='2000-01-03'; /* 환율 기준 첫날. 종목은 시세 파일의 첫 날짜(국내 KRX 2010~, 미국 Marketstack 무료 1년·Basic 10년)로 다시 제한된다 */
 function hash(str){let h=2166136261;for(const c of str){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}return h>>>0;}
@@ -480,18 +484,18 @@ const MockProvider=(()=>{
     firstDate:days[0], lastDate:days[days.length-1],
     async search(q){await wait();q=q.trim().toLowerCase();if(!q)return[];return SYMBOLS.filter(x=>x.s.toLowerCase().includes(q)||x.n.toLowerCase().includes(q)).slice(0,8)
       .map(x=>({symbol:x.s,name:x.n,market:x.m,currency:x.m==='KR'?'KRW':'USD'}));},
-    async close(sym,date){await wait();const meta=SYMBOLS.find(x=>x.s===sym)||{s:sym,m:/^\d{6}$/.test(sym)?'KR':'US'};const i=idx(date);if(i<0)return null;
+    async close(sym,date){await wait();const meta=SYMBOLS.find(x=>x.s===sym)||{s:sym,m:isKRCode(sym)?'KR':'US'};const i=idx(date);if(i<0)return null;
       const v=gen(sym,stockCfg(meta.m))[i];return{date:days[i],close:meta.m==='KR'?Math.round(v/10)*10:Math.round(v*100)/100};},
     fxRate(date){const i=idx(date);return i<0?null:gen('USDKRW',fxCfg)[i];},
     async fx(date){await FxAPI.ensure();const real=FxAPI.at(date);if(real)return real;if(FxAPI.live)return null;
       await wait();const i=idx(date);if(i<0)return null;return{date:days[i],rate:Math.round(gen('USDKRW',fxCfg)[i]*100)/100};},
     /* 보유 기간 중 평가금액이 가장 높았던 날(원화는 환율 포함, 달러는 주가만). 실제 API에서는 일별 시세로 같은 계산을 한다 */
-    async extremes(sym,from,to,useFx){await FxAPI.ensure();await wait();const meta=SYMBOLS.find(x=>x.s===sym)||{s:sym,m:/^\d{6}$/.test(sym)?'KR':'US'};const a=idx(from),b=idx(to);const ps=gen(sym,stockCfg(meta.m));
+    async extremes(sym,from,to,useFx){await FxAPI.ensure();await wait();const meta=SYMBOLS.find(x=>x.s===sym)||{s:sym,m:isKRCode(sym)?'KR':'US'};const a=idx(from),b=idx(to);const ps=gen(sym,stockCfg(meta.m));
       const rp=v=>meta.m==='KR'?Math.round(v/10)*10:Math.round(v*100)/100,rf=v=>Math.round(v*100)/100;
       let hi=a,lo=a;const val=i=>rp(ps[i])*(useFx?rf(fxAt(i)):1);
       for(let i=a;i<=b;i++){if(val(i)>val(hi))hi=i;if(val(i)<val(lo))lo=i;}
       const pt=i=>({date:days[i],close:rp(ps[i]),fx:rf(fxAt(i))});return{high:pt(hi),low:pt(lo)};},
-    async series(sym,from,to,step=5){await FxAPI.ensure();await wait();const meta=SYMBOLS.find(x=>x.s===sym)||{s:sym,m:/^\d{6}$/.test(sym)?'KR':'US'};const a=idx(from),b=idx(to);const ps=gen(sym,stockCfg(meta.m));
+    async series(sym,from,to,step=5){await FxAPI.ensure();await wait();const meta=SYMBOLS.find(x=>x.s===sym)||{s:sym,m:isKRCode(sym)?'KR':'US'};const a=idx(from),b=idx(to);const ps=gen(sym,stockCfg(meta.m));
       const out=[];for(let i=a;i<=b;i+=Math.max(1,Math.floor((b-a)/120)||1))out.push({date:days[i],close:ps[i],fx:fxAt(i)});
       if(out.length&&out[out.length-1].date!==days[b])out.push({date:days[b],close:ps[b],fx:fxAt(b)});return out;}
   };
@@ -546,11 +550,13 @@ const PriceAPI=(()=>{
       /* KRX OPEN API 약관 제10조③: 화면에 "한국거래소 통계정보"를 사용한 결과임을 명시해야 한다 */
       return [ks&&(/KRX/.test(ks)&&/금융위/.test(ks)?'국내 한국거래소 통계정보·금융위원회 주식시세정보(공공데이터포털) 이용':/KRX/.test(ks)?'국내 한국거래소 통계정보 이용':'국내 금융위원회 주식시세정보(공공데이터포털) 이용'),us&&(/Tiingo/.test(us.source||'')?'미국 Tiingo':'미국 Marketstack')].filter(Boolean).join(' · ')+' (종가)';},
     firstDate:START,
-    /* 검색: 이름·코드가 같으면 먼저, 앞부분이 같으면 다음, 들어 있으면 그다음. 같은 순위에서는 시가총액 큰 순. 상장폐지 추정 종목은 뺀다 */
+    /* 검색: 이름·코드가 같으면 먼저, 앞부분이 같으면 다음, 들어 있으면 그다음. 같은 순위에서는 시가총액 큰 순. 상장폐지 추정 종목은 뺀다.
+       영문 상호를 한글로 쳐도 찾는다(네이버→NAVER, 포스코→POSCO홀딩스, 엘지→LG…). 줄임말 몇 개도 받는다(삼전, 현차 등) */
     async search(q){await ensure();if(!kr)return MockProvider.search(q);q=q.trim().toLowerCase().replace(/\s+/g,'');if(!q)return[];
-      const sc=(nm,code)=>nm===q||code===q?0:nm.startsWith(q)||code.startsWith(q)?1:nm.includes(q)?2:-1;const out=[];
+      const qs=[q];for(const[a,b]of SEARCH_ALIAS)if(q.includes(a))qs.push(q.replace(a,b));if(SEARCH_NICK[q])qs.push(SEARCH_NICK[q]);
+      const sc=(nm,code)=>{let best=-1;for(const v of qs){const s=nm===v||code===v?0:nm.startsWith(v)||code.startsWith(v)?1:nm.includes(v)?2:-1;if(s>=0&&(best<0||s<best))best=s;}return best;};const out=[];
       for(const x of SYMBOLS){if(x.m!=='US')continue;const s=sc(x.n.toLowerCase().replace(/\s+/g,''),x.s.toLowerCase());if(s>=0)out.push([s,1e15,x.s,x.n,'US','미국']);}
-      kr.arr.forEach((e,i)=>{if(e.dl)return;const s=sc(kr.key[i],e.s);if(s>=0)out.push([s,e.cap,e.s,e.n,'KR',e.x]);});
+      kr.arr.forEach((e,i)=>{if(e.dl)return;const s=sc(kr.key[i],e.s.toLowerCase());if(s>=0)out.push([s,e.cap,e.s,e.n,'KR',e.x]);});
       out.sort((a,b)=>a[0]-b[0]||b[1]-a[1]);
       return out.slice(0,8).map(([,,s,n,m,x])=>({symbol:s,name:n,market:m,currency:m==='KR'?'KRW':'USD',sub:x}));},
     /* (from, to] 사이의 분할·무상증자·인적분할 등. [날짜, 배수, 종류(R·S·D·X, 미국은 없음), 메모] */
@@ -982,7 +988,7 @@ $('save').addEventListener('click',()=>{
 $('savedList').addEventListener('click',e=>{
   const o=e.target.closest('[data-o]'),x=e.target.closest('[data-x]');const a=readSaved();
   if(x){a.splice(+x.dataset.x,1);writeSaved(a);paintSaved();toast('삭제했어요');return;}
-  if(o){const it=a[+o.dataset.o];const m=PriceAPI.meta(it.s)||{s:it.s,n:it.name,m:/^\d{6}$/.test(it.s)?'KR':'US'};
+  if(o){const it=a[+o.dataset.o];const m=PriceAPI.meta(it.s)||{s:it.s,n:it.name,m:isKRCode(it.s)?'KR':'US'};
     go('calc');setMode(it.mode);$('amt').value=it.v.toLocaleString('ko-KR');$('d0').value=it.d0;$('d1').value=it.d1;
     choose({symbol:m.s,name:m.n,market:m.m,currency:m.m==='KR'?'KRW':'USD'});$('f').requestSubmit();}
 });
