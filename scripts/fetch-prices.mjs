@@ -9,14 +9,17 @@
 //         data/prices/kr/list.json   {"s":[[종목,이름,P(코스피)|Q(코스닥),첫날,시가총액(억원),상장폐지 추정일 또는 0]...]} 시가총액 큰 순
 //   기업 행사 보정: 거래소의 전일대비는 기업 행사 날 '기준가' 대비라서, 기준가 = 종가 - 전일대비 가 전날 종가와 다르면
 //         그 비율(전날 종가 ÷ 기준가)만큼 그 전 가격을 나눠 맞춘다(액면분할·병합·무상증자·주식배당·유상증자 권리락).
-//         인적분할은 그날 새로 상장한 회사 주식(주식 수 비율로 찾음)을 그날 종가로 원래 종목에 다시 넣은 것으로 계산한다.
+//         분할·병합은 상장 주식 수 비율이 깔끔한 비율(5배, 1/10 등)이면 그 값을 쓴다(기준가는 호가 단위 반올림으로 4.99처럼 나옴).
+//         인적분할은 그날 새로 상장한 회사 주식(같은 종류 주식, 주식 수·액면 비율, 이름으로 찾음)을 그날 종가로 원래 종목에 다시 넣은 것으로 계산한다.
 //         현금배당은 기준가를 바꾸지 않으므로 보정하지 않는다(2023-12-27 삼성전자로 확인).
-//   종류: R 권리락(주식 수 그대로, 기준가만 바뀜) · S 분할·병합 · D 인적분할 · X 비율 확인 필요
+//   종류: R 권리락(주식 수 그대로, 기준가만 바뀜) · S 분할·병합 · D 인적분할 · X 비율 확인 필요(거래소 기준가 비율을 씀)
+//   판정 규칙을 바꾸면 KR_RULES를 올리고 backfill=kr로 다시 받는다. 다시 받는 동안은 kr-build에 쓰고 다 받으면 kr과 바꾼다
 // 미국: MARKETSTACK_KEY로 Marketstack v2 /eod를 쓴다(무료: 1년·비상업, Basic: 10년·상업 이용). 2026-12-21 결정.
 //       TIINGO_KEY가 있으면 Tiingo를 먼저 쓰는 코드가 남아 있지만, 화면 표시 라이선스 비용 때문에 키를 등록하지 않는다.
 //       저장 형식: data/prices/<종목>.json {"symbol","market","source","updated","d":[날짜...],"c":[원래 종가...],"splits":[[날짜,배수]...]}
 // 분할은 가격을 고치지 않고 splits에만 적는다. 화면이 읽을 때 그 전 가격을 배수로 나눠 맞춘다.
-import { readFile, writeFile, mkdir, unlink } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, unlink, rm, rename } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 
 const SYMBOLS = [
   ['AAPL', '애플', 'US'], ['MSFT', '마이크로소프트', 'US'], ['NVDA', '엔비디아', 'US'],
@@ -228,7 +231,29 @@ async function save(sym, name, market, source, merged, splits) {
 
 // 국내: 상장 중인 코스피·코스닥 전 종목
 const yesterday = addDays(today, -1);
-const KRDIR = `${DIR}/kr`;
+// 화면이 읽는 폴더(kr)와, 다 받아 둔 데이터가 있는데 처음부터 다시 받을 때 쓰는 폴더(kr-build). 다 받으면 바꿔 끼워서
+// 다시 받는 도중에도 화면은 기존 시세를 그대로 쓴다
+const KR_LIVE = `${DIR}/kr`, KR_BUILD = `${DIR}/kr-build`;
+const readJSON = async p => { try { return JSON.parse(await readFile(p, 'utf8')); } catch { return null; } };
+// 기업 행사 판정 규칙 판. 규칙을 바꾸면 올리고, 처음부터 다시 받아(backfill=kr) 과거 행사에도 같은 규칙을 적용한다
+const KR_RULES = 2;
+// 인적분할 신설 회사 찾기(2026-12-22 강화). 2010~2026 과거 수집에서 우연히 같은 날 상장한 회사를 신설 회사로 잘못 붙인 7건
+// (CS홀딩스·두산 3종·하이소닉·KPX케미칼·한울앤제주)을 막으려고 아래 조건을 모두 본다.
+// 1) 같은 종류 주식: 보통주(코드 끝 0)는 보통주끼리, 우선주는 이름 끝(우·2우B…)이 같은 것끼리
+// 2) 주식 수가 맞는다: 남은 비율 + 신설 비율 합이 1·2·5·10…(존속·신설이 같은 비율로 액면을 나눔)이거나,
+//    존속 회사 주식이 줄었을 때(남은 비율 < 1) 신설 주식 수 ÷ 줄어든 비율이 액면 비율(1·2·2.5·5·10·12.5·20·25·50·100 또는 그 역수)
+// 3) 이름에 겹치는 두 글자가 있다. 이름이 달라도(NAVER→NHN엔터테인먼트, 신세계→이마트) 합이 1에 0.1% 안으로 맞으면 받는다
+const NAME_STOP = new Set(['홀딩', '딩스', '지주', '산업', '전자', '화학', '건설', '제약', '바이', '이오', '그룹', '코리', '리아', '테크', '인터', '에너', '너지', '시스', '스템', '통신', '금융', '증권', '보험', '은행', '케미', '미칼', '스팩', '기업', '인수', '목적', '글로', '로벌', '엔터', '테인', '인먼', '먼트', '반도', '도체', '소재', '머티', '리얼', '얼즈', '코퍼', '퍼레', '레이', '이션', '디스', '스커', '커버', '버리', '대한', '한국', '중공', '공업']);
+const grams = s => { const t = String(s || '').toUpperCase().replace(/\(.*\)$/, '').replace(/[^0-9A-Z가-힣]/g, '').replace(/[0-9]*우B?$/, ''); const g = new Set(); for (let i = 0; i + 2 <= t.length; i++) { const x = t.slice(i, i + 2); if (!NAME_STOP.has(x)) g.add(x); } return g; };
+const related = (kidName, names) => { const k = grams(kidName); return names.some(n => [...grams(n)].some(x => k.has(x))); };
+const shareClass = (code, name) => /0$/.test(code) ? 'C' : ((String(name || '').replace(/\(.*\)$/, '').match(/(\d?우[A-Z]?)$/) || [])[1] || 'P').replace(/^1우/, '우');
+const NICE = [1, 2, 2.5, 5, 10, 12.5, 20, 25, 50, 100];
+const niceDev = x => { let best = Infinity; if (x > 0) for (const n of NICE) best = Math.min(best, Math.abs(x / n - 1), Math.abs(x * n - 1)); return best; };
+// 분할·병합 배수는 상장 주식 수 비율로 정한다. 기준가는 호가 단위로 반올림돼 5가 4.99처럼 나오기 때문(NAVER 2018, 카카오 2021).
+// 주식 수 비율이 분할·병합에 쓰는 비율(2~100배, 1/2~1/100, 분모·분자 5 이하 분수)에 0.1% 안으로 맞을 때만 쓰고, 아니면 거래소 기준가 비율을 그대로 쓴다
+// (같은 날 전환사채 주식 등이 함께 상장되면 주식 수 비율이 5.09처럼 어긋나므로 그때는 기준가 비율 5가 맞다)
+const SPLIT_FRACS = (() => { const c = []; for (let n = 2; n <= 100; n++) c.push(n, 1 / n); for (let p = 1; p <= 5; p++) for (let q = 2; q <= 5; q++) if (p % q) c.push(p / q); return c; })();
+const simpleFrac = x => { let best = null, bd = 0.001; for (const v of SPLIT_FRACS) { const dv = Math.abs(x / v - 1); if (dv < bd) { best = v; bd = dv; } } return best; };
 // 2026-12-21까지 쓰던 9종목 파일(data/prices/<종목>.json). 전 종목 과거 수집이 끝나면 지운다
 const KR_LEGACY = ['005930', '000660', '373220', '005380', '000270', '035420', '035720', '068270', '105560'];
 const SRC_KRX = '한국거래소(KRX) OPEN API', SRC_FSC = '금융위원회 주식시세정보(공공데이터포털)';
@@ -239,11 +264,22 @@ if (useKRX || KR_KEY) {
 } else { console.warn('KRX_AUTH_KEY, DATA_GO_KR_KEY 모두 없음: 국내 종목 건너뜀'); results.skip.push('KR'); }
 
 async function updateKR(src) {
-  await mkdir(KRDIR, { recursive: true });
   const getDay = src === 'KRX' ? krxRows : fscRows;
   const MAX_CALLS = src === 'KRX' ? KRX_MAX_CALLS : +(process.env.KR_MAX_CALLS || 9000);
-  let st = null; try { st = JSON.parse(await readFile(`${KRDIR}/_state.json`, 'utf8')); } catch { /* 처음 */ }
-  const fresh = process.env.KR_BACKFILL === '1' || !st || st.v !== 2 || !st.last;
+  const liveSt = await readJSON(`${KR_LIVE}/_state.json`), buildSt = await readJSON(`${KR_BUILD}/_state.json`);
+  const liveReady = !!index.kr && liveSt?.v === 2 && !liveSt.backfilling && !!liveSt.last;
+  let KRDIR = KR_LIVE, st = liveSt, fresh;
+  if (process.env.KR_BACKFILL === '1') {
+    fresh = true;
+    if (liveReady) { KRDIR = KR_BUILD; st = null; await rm(KR_BUILD, { recursive: true, force: true }); }
+  } else if (buildSt?.v === 2 && buildSt.backfilling && buildSt.last) { KRDIR = KR_BUILD; st = buildSt; fresh = false; } // 다시 받기 이어서
+  else fresh = !st || st.v !== 2 || !st.last;
+  const building = KRDIR === KR_BUILD;
+  await mkdir(KRDIR, { recursive: true });
+  // 다시 받을 때는 지금 달력에 없는 평일(휴장일)을 건너뛴다(호출 약 360회 절약)
+  let known = null, knownLast = null;
+  if (building) { const ld = (await readJSON(`${KR_LIVE}/days.json`))?.d; if (ld?.length) { known = new Set(ld); knownLast = ld[ld.length - 1]; } }
+  if (building) console.log(`KR: ${fresh ? '처음부터 다시 받기 시작' : '다시 받기 이어서'}(${KR_BUILD}). 다 받을 때까지 화면은 ${KR_LIVE}를 그대로 쓴다`);
   let days = [], seen = new Set(), universe = null, srcs = {}, calls = 0;
   const recs = new Map();
   if (!fresh) {
@@ -274,19 +310,36 @@ async function updateKR(src) {
   } else d = addDays(st.last, 1);
 
   let backfilling = fresh || !!st?.backfilling, lastDone = fresh ? null : st.last, nDays = 0, failed = false, pendingFrom = null, nEv = 0;
+  // 과거 행사가 어느 규칙 판으로 판정됐는지 남긴다(처음부터 받으면 지금 판, 이어받으면 원래 판을 그대로)
+  const rulesFrom = fresh ? KR_RULES : (st.rules || 1);
+  if (!fresh && rulesFrom < KR_RULES && !building) console.warn(`  과거 기업 행사는 규칙 ${rulesFrom}판으로 판정됨(지금 ${KR_RULES}판). backfill=kr로 다시 받으면 같은 규칙이 적용된다`);
   const track = code => !universe || universe.has(code);
 
-  // 새로 상장한 종목 중 주식 수 비율로 인적분할 신설 회사를 찾는다: 남은 비율 + 신설 회사 비율들의 합이 정수(보통 1)
-  const findKids = (prevShares, rs, born) => {
+  // 그날 새로 상장한 종목 중 인적분할 신설 회사를 찾는다(조건은 위 NAME_STOP 설명). 맞는 조합이 여럿이면 이름이 겹치는 쪽, 그다음 오차가 작은 쪽
+  const findKids = (e, born) => {
+    const { prevShares, rs } = e;
     if (!(prevShares > 0)) return null;
-    const cand = born.filter(b => b.shares > 0 && b.shares / prevShares <= 20).slice(0, 15);
-    const ok = sum => { const k = Math.round(sum); return k >= 1 && Math.abs(sum - k) / k < 0.003; };
-    for (const a of cand) if (ok(rs + a.shares / prevShares)) return [a];
-    for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++)
-      if (ok(rs + (cand[i].shares + cand[j].shares) / prevShares)) return [cand[i], cand[j]];
-    for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++) for (let k = j + 1; k < cand.length; k++)
-      if (ok(rs + (cand[i].shares + cand[j].shares + cand[k].shares) / prevShares)) return [cand[i], cand[j], cand[k]];
-    return null;
+    const pc = shareClass(e.code, e.pname || e.rec.name), names = [e.pname, e.rec.name].filter(Boolean);
+    const cand = born.filter(b => b.code !== e.code && b.shares > 0 && b.shares / prevShares <= 60 && shareClass(b.code, b.name) === pc).slice(0, 20);
+    let best = null;
+    const test = ks => {
+      const k = ks.reduce((a, b) => a + b.shares / prevShares, 0), sum = rs + k;
+      const dev = Math.min(niceDev(sum) < 0.003 ? niceDev(sum) : Infinity, rs < 0.999 && niceDev(k / (1 - rs)) < 0.005 ? niceDev(k / (1 - rs)) : Infinity);
+      if (dev === Infinity) return;
+      const named = ks.every(b => related(b.name, names));
+      if (!named && Math.abs(sum - 1) >= 0.001) return;
+      // 같은 날 이름이 겹치는 신설 회사가 여럿이면 다 넣은 조합을 고른다(한 회사만으로도 액면 비율이 우연히 맞을 수 있어서)
+      const score = (named ? 0 : 1) + dev - 0.01 * ks.length;
+      if (!best || score < best.score) best = { ks, score };
+    };
+    for (let i = 0; i < cand.length; i++) {
+      test([cand[i]]);
+      for (let j = i + 1; j < cand.length; j++) {
+        test([cand[i], cand[j]]);
+        for (let k = j + 1; k < cand.length; k++) test([cand[i], cand[j], cand[k]]);
+      }
+    }
+    return best ? best.ks : null;
   };
   const TAG = { R: '권리락', S: '분할·병합', D: '인적분할', X: '확인 필요' };
   const processDay = (day, byCode) => {
@@ -301,7 +354,7 @@ async function updateKR(src) {
       if (rec.last > 0) {
         const base = r.chg === null ? null : r.close - r.chg;
         const rp = base > 0 ? rec.last / base : 1;
-        if (Math.abs(rp - 1) >= 0.001) evs.push({ code: r.code, rec, r, rp, prev: rec.last, base, prevShares: rec.shares, rs: rec.shares > 0 && r.shares > 0 ? r.shares / rec.shares : 1 });
+        if (Math.abs(rp - 1) >= 0.001) evs.push({ code: r.code, rec, r, rp, prev: rec.last, base, pname: rec.name, prevShares: rec.shares, rs: rec.shares > 0 && r.shares > 0 ? r.shares / rec.shares : 1 });
         else if (Math.abs(r.close / rec.last - 1) > 0.35) console.warn(`  ${r.code} ${r.name} ${day} 하루 ${(100 * (r.close / rec.last - 1)).toFixed(0)}% 변화인데 기준가는 그대로(전날 ${rec.last} → ${r.close}). 확인 필요`);
       }
       rec.c.push(r.close); rec.last = r.close;
@@ -312,14 +365,13 @@ async function updateKR(src) {
     for (const e of evs) {
       let ratio = e.rp, type = 'R', note = '';
       if (Math.abs(e.rs - 1) >= 0.003) {
-        if (Math.abs(e.rp / e.rs - 1) < 0.02) type = 'S';
-        else {
-          const kids = findKids(e.prevShares, e.rs, born.filter(b => b.code !== e.code));
-          if (kids) {
-            ratio = e.rs + kids.reduce((a, k) => a + (k.shares / e.prevShares) * k.close / e.r.close, 0);
-            type = 'D'; note = kids.map(k => `${k.name} ${+(k.shares / e.prevShares).toFixed(6)}주`).join(', ');
-          } else type = 'X';
-        }
+        // 인적분할을 먼저 본다(신설 회사 조건이 엄격해서 우연히 맞을 일이 드물다). 그다음 분할·병합, 둘 다 아니면 확인 필요
+        const kids = findKids(e, born);
+        if (kids) {
+          ratio = e.rs + kids.reduce((a, k) => a + (k.shares / e.prevShares) * k.close / e.r.close, 0);
+          type = 'D'; note = kids.map(k => `${k.name} ${+(k.shares / e.prevShares).toFixed(6)}주`).join(', ');
+        } else if (Math.abs(e.rp / e.rs - 1) < 0.02) { type = 'S'; const f = simpleFrac(e.rs); if (f) ratio = f; }
+        else type = 'X';
       }
       ratio = +ratio.toFixed(6); nEv++;
       e.rec.sp.push(note ? [day, ratio, type, note] : [day, ratio, type]);
@@ -340,10 +392,10 @@ async function updateKR(src) {
     L.sort((a, b) => b[4] - a[4] || (a[0] < b[0] ? -1 : 1));
     const source = srcs.KRX && srcs.FSC ? `${SRC_KRX} + ${SRC_FSC}` : srcs.FSC ? SRC_FSC : SRC_KRX;
     await writeFile(`${KRDIR}/list.json`, JSON.stringify({ updated: now, first: days[0], last: days[lastIdx], source, s: L }));
-    await writeFile(`${KRDIR}/_state.json`, JSON.stringify({ v: 2, last: lastDone, updated: now, backfilling, universe: backfilling && universe ? [...universe] : undefined,
+    await writeFile(`${KRDIR}/_state.json`, JSON.stringify({ v: 2, rules: rulesFrom, last: lastDone, updated: now, backfilling, universe: backfilling && universe ? [...universe] : undefined,
       srcs, seen: [...seen], prev: Object.fromEntries([...recs].filter(([, r]) => r.shares > 0).map(([k, r]) => [k, r.shares])) }));
     // 과거 수집이 다 끝난 뒤에만 화면이 새 파일을 쓰게 한다(도중에 화면이 옛날 날짜에서 멈춘 시세를 보여 주지 않도록)
-    if (!backfilling) index.kr = { v: 2, list: 'kr/list.json', days: 'kr/days.json', n: L.length, first: days[0], last: days[lastIdx], source, updated: now };
+    if (!backfilling) index.kr = { v: 2, rules: rulesFrom, list: 'kr/list.json', days: 'kr/days.json', n: L.length, first: days[0], last: days[lastIdx], source, updated: now };
     return L.length;
   };
 
@@ -352,6 +404,7 @@ async function updateKR(src) {
     const w = new Date(d + 'T00:00:00Z').getUTCDay();
     if (w === 0 || w === 6) { lastDone = d; continue; }
     if (days.length && d <= days[days.length - 1]) { lastDone = d; continue; } // 이미 받은 날
+    if (known && d <= knownLast && !known.has(d)) { lastDone = d; continue; } // 다시 받기: 지금 달력에 없는 평일 = 휴장일
     if (calls + 3 > MAX_CALLS) { console.log(`  호출 한도에 도달해 ${lastDone}까지 저장하고 멈춤. 다음 실행에서 이어받음`); break; }
     if ((Date.now() - T0) / 60000 > KRX_MAX_MINUTES) { console.log(`  ${KRX_MAX_MINUTES}분이 지나 ${lastDone}까지 저장하고 멈춤. 다음 실행에서 이어받음`); break; }
     let got;
@@ -375,6 +428,12 @@ async function updateKR(src) {
   if (!days.length) { console.log('  KR 받은 거래일 없음'); if (failed) results.fail.push('KR'); return; }
   if (!nDays && !fresh && !backfilling) { console.log('  KR 새 거래일 없음'); return; }
   const n = await flush();
+  if (building && !backfilling) {
+    // 다시 받기가 끝났다: 화면이 쓰는 폴더를 새 폴더로 바꾼다(index.json의 kr 경로는 그대로 kr/)
+    await rm(KR_LIVE, { recursive: true, force: true });
+    await rename(KR_BUILD, KR_LIVE);
+    console.log(`  다시 받기 끝: ${KR_BUILD} → ${KR_LIVE}로 교체`);
+  }
   if (!backfilling) {
     // 9종목 시절 파일 정리
     for (const s of KR_LEGACY) { delete index.symbols[s]; try { await unlink(`${DIR}/${s}.json`); } catch { /* 이미 없음 */ } }

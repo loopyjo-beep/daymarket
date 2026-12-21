@@ -4,6 +4,7 @@
 #   DATA_GO_KR_KEY(공공데이터포털 금융위원회_주식시세정보, KRX 종료 뒤 국내 갱신), MARKETSTACK_KEY(미국)
 # 국내 첫 실행은 2010년부터 약 8,800번 호출(키당 하루 10,000건 한도 안). 210분이 지나거나 끊기면 저장하고 멈추며,
 # backfill 없이 다시 실행하면 이어받는다. 수동 실행 시 backfill을 고르면 과거 기간을 처음부터 다시 받는다.
+# 국내를 다시 받을 때(backfill=kr)는 data/prices/kr-build에 쓰고, 다 받은 뒤에 kr과 바꾼다(그동안 화면은 기존 시세를 씀).
 name: update-prices
 on:
   schedule:
