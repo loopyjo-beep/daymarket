@@ -319,6 +319,10 @@ async function updateKR(src) {
       if (universe.size) console.log(`KR 받을 종목: ${x}에 상장된 ${universe.size}개`);
     }
     if (!universe.size) throw new Error('최근 거래일 시세를 찾지 못함');
+    // 거래정지 등으로 그날 시세에 없던 종목도 지금 목록에 살아 있으면(상장폐지 추정일 없음) 같이 받는다(2026-12 모다이노칩 주식 병합 정지)
+    const liveList = await readJSON(`${KR_LIVE}/list.json`);
+    let kept = 0; for (const r of liveList?.s || []) if (!r[5] && !universe.has(r[0])) { universe.add(r[0]); kept++; }
+    if (kept) console.log(`  지금 목록에 있지만 그날 시세에 없는 ${kept}개(거래정지 등)도 받음`);
     d = src === 'KRX' ? KRX_START : KR_START;
   } else d = addDays(st.last, 1);
 
