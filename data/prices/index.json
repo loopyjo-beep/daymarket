@@ -6,7 +6,7 @@
   "rules": 2,
   "list": "kr/list.json",
   "days": "kr/days.json",
-  "n": 2772,
+  "n": 2773,
   "first": "2010-01-04",
   "last": "2026-12-21",
   "source": "한국거래소(KRX) OPEN API",
