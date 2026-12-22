@@ -138,10 +138,15 @@ main{padding-bottom:110px}
 .daily small{display:block;font-size:12px;color:var(--accent);font-weight:700}
 .daily b{display:block;font-size:16px;margin-top:2px}
 .daily .go-ar{margin-left:auto;color:var(--faint);font-size:20px}
-.goods{display:flex;align-items:center;gap:14px;margin-top:12px;padding:14px 16px;border-radius:14px;background:var(--soft)}
-.goods .gi{font-size:30px;line-height:1;flex-shrink:0}
-.goods small{display:block;font-size:13px;color:var(--sub)}
-.goods b{display:block;font-size:16px;margin-top:2px}
+.goods{margin-top:12px;padding:12px 12px 12px;border-radius:14px;background:var(--soft)}
+.goods .g-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 2px}
+.goods .g-head small{font-size:13px;color:var(--sub)}
+.goods .g-more{border:0;background:none;color:var(--accentInk);font-size:12px;font-weight:600;padding:4px 0;cursor:pointer;font-family:inherit}
+.goods .g-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.goods .gc{background:var(--card);border-radius:12px;padding:10px 4px 9px;text-align:center;min-width:0}
+.goods .gc .gi{font-size:26px;line-height:1}
+.goods .gc span{display:block;font-size:12px;color:var(--sub);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.goods .gc b{display:block;font-size:15px;margin-top:2px;word-break:keep-all}
 .goods-src{font-size:11px;color:var(--faint);margin-top:6px}
 .react{font-size:13px;font-weight:700;color:var(--accent);margin-bottom:6px}
 .page-h{font-size:26px;line-height:1.3;margin:0 0 8px;letter-spacing:-.03em;font-weight:800}
@@ -251,7 +256,7 @@ select{width:100%;height:52px;padding:0 10px;border:1.5px solid var(--line);bord
     <div class="canote hidden" id="caNote"></div>
     <div style="margin-top:16px" id="chart"></div>
     <div class="verdict" id="verdict"></div>
-    <div class="goods" id="goods"><span class="gi" id="gIc"></span><span><small id="gTitle"></small><b id="gDesc"></b></span></div>
+    <div class="goods" id="goods"><div class="g-head"><small id="gTitle"></small><button type="button" class="g-more" id="gMore">다른 걸로 볼래요 ↻</button></div><div class="g-grid" id="gGrid"></div></div>
     <div class="goods-src" id="gSrc"></div>
   </div>
 
@@ -908,7 +913,7 @@ function paintPeak(){
    이벤트: visit, revisit_7d, calc_kr/us, view_peak/fx/rank, rank_more, detail_open, cur_usd/krw,
            alert_click, share_click, save_click, daily_click, duel_run,
            calc_more(대표 19종목 밖 종목 계산), search_none(검색 결과 없음, 화면 하나에 1번만),
-           search_us(미국 시세 연결 전 미국 종목을 찾음, 화면 하나에 1번만),
+           search_us(미국 시세 연결 전 미국 종목을 찾음, 화면 하나에 1번만), goods_more('다른 걸로 볼래요', 화면 하나에 1번만),
            nav_<화면>, fxr_entry_home, fxr_open, fxr_calc, fxr_mode_rate, fxr_return, fxr_alert_click, fxr_share */
 const GC_SITE='';
 if(GC_SITE){const sc=document.createElement('script');sc.async=true;sc.src='https://gc.zgo.at/count.js';sc.dataset.goatcounter=`https://${GC_SITE}.goatcounter.com/count`;sc.dataset.goatcounterSettings='{"no_onload":true}';document.head.appendChild(sc);}
@@ -952,15 +957,37 @@ $('alertBtn').addEventListener('click',()=>{
 /* ===== v5 ===== */
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),1900);}
 
-/* 실물 환산: 가격과 출처·시점을 함께 둔다 (가격이 바뀌면 여기만 고친다) */
+/* 실물 환산: 가격과 출처·시점을 함께 둔다 (가격이 바뀌면 여기만 고친다. 2026-12-22 확인)
+   c: 분야(food 음식, life 생활, tech 전자기기, car 자동차, home 집). 결과마다 분야가 다른 것 3개를 보여 준다.
+   비싼 순으로 정렬해 둔다(goodsFor와 '다른 걸로 볼래요'가 이 순서를 쓴다) */
 const GOODS=[
- {ic:'🏠',n:'서울 아파트',u:'채',p:1594900000,src:'KB부동산 서울 아파트 평균 매매가 2026.7'},
- {ic:'🚗',n:'제네시스 G80',u:'대',p:59780000,src:'2026년형 G80 시작가'},
- {ic:'📱',n:'아이폰 17',u:'대',p:1450000,src:'Apple 공식 판매가'},
- {ic:'🍗',n:'황금올리브치킨',u:'마리',p:23000,src:'BBQ 2024.5 인상 가격, 이후 변동 미확인'},
- {ic:'☕',n:'스타벅스 아메리카노',u:'잔',p:4700,src:'톨 사이즈, 2025.1 인상 후 2026.6에도 같은 가격'}
-];
+ {ic:'🏠',n:'서울 아파트',u:'채',p:1635460000,c:'home',src:'KB부동산 서울 평균 매매가, 2026.10'},
+ {ic:'🚘',n:'제네시스 G80',u:'대',p:61850000,c:'car',src:'2027년형 2.5 터보 시작가'},
+ {ic:'🚗',n:'아반떼',u:'대',p:23980000,c:'car',src:'2027년형 모던 시작가, 현대차 가격표'},
+ {ic:'💻',n:'맥북 에어 13',u:'대',p:1790000,c:'tech',src:'M5, Apple 2026.3 출시가'},
+ {ic:'📱',n:'갤럭시 S26',u:'대',p:1403600,c:'tech',src:'256GB, 2026.10 인상가'},
+ {ic:'📱',n:'아이폰 17',u:'대',p:1290000,c:'tech',src:'256GB, Apple 2025.9 출시가'},
+ {ic:'🎮',n:'닌텐도 스위치 2',u:'대',p:758000,c:'tech',src:'한국닌텐도 2026.9 인상가'},
+ {ic:'🎧',n:'에어팟 프로 3',u:'개',p:369000,c:'tech',src:'Apple 공식 판매가'},
+ {ic:'🍗',n:'황금올리브치킨',u:'마리',p:23000,c:'food',src:'BBQ, 2024.5 인상가'},
+ {ic:'🎬',n:'영화 관람',u:'편',p:15000,c:'life',src:'CGV 주말 일반 2D, 2022.4 인상가'},
+ {ic:'📺',n:'넷플릭스',u:'개월',p:13500,c:'life',src:'스탠다드 월 요금'},
+ {ic:'🍲',n:'김치찌개 백반',u:'그릇',p:8846,c:'food',src:'서울 평균, 한국소비자원 참가격 2026.9'},
+ {ic:'🍜',n:'자장면',u:'그릇',p:7808,c:'food',src:'서울 평균, 참가격 2026.9'},
+ {ic:'☕',n:'스타벅스 아메리카노',u:'잔',p:4700,c:'food',src:'톨, 2025.1 인상가'},
+ {ic:'🍙',n:'김밥',u:'줄',p:3923,c:'food',src:'서울 평균, 참가격 2026.9'},
+ {ic:'🚇',n:'지하철',u:'번',p:1550,c:'life',src:'서울 기본요금(교통카드), 2025.6 인상가'}
+].sort((a,b)=>b.p-a.p);
 function goodsFor(amount){const a=Math.abs(amount);return GOODS.find(g=>a>=g.p)||GOODS[GOODS.length-1];}
+/* 살 수 있는 것 중 3개 고르기: 분야를 비싼 순으로 늘어놓고 한 분야에 하나씩(분야가 3개보다 적으면 같은 분야에서 더).
+   round가 늘 때마다 분야 순서와 분야 안 물건을 한 칸씩 옮겨 다른 조합을 보여 준다 */
+function goodsPick(amount,round){
+  const a=Math.abs(amount),C=GOODS.filter(g=>a>=g.p);if(!C.length)return[];
+  const cats=[];for(const g of C){let c=cats.find(x=>x.k===g.c);if(!c)cats.push(c={k:g.c,items:[]});c.items.push(g);}
+  const k=cats.length,want=Math.min(3,C.length),out=[];
+  for(let i=0;out.length<want&&i<12;i++){const c=cats[(round+i)%k],it=c.items[(round+Math.floor(i/k))%c.items.length];if(!out.includes(it))out.push(it);}
+  return out;
+}
 
 /* 결과 구간별 한 줄 반응 (판단·권유 표현 없이 결과만 묘사) */
 function reaction(mult){
@@ -971,17 +998,24 @@ function reaction(mult){
   if(mult>=.7)return '조금 아팠어요';
   return '안 산 게 다행';
 }
-function paintFun(){
-  const l=last,pl=l.pl,mult=l.value/l.cost;
-  $('react').textContent=reaction(mult);
-  const g=goodsFor(pl),n=Math.floor(Math.abs(pl)/g.p);
-  $('gIc').textContent=g.ic;
-  if(Math.abs(pl)<g.p){$('goods').classList.add('hidden');$('gSrc').textContent='';return;}
+let goodsRound=0,goodsLast=null,goodsMoreSent=false;
+function paintGoods(){
+  const pl=last.pl,items=goodsPick(pl,goodsRound);
+  if(!items.length){$('goods').classList.add('hidden');$('gSrc').textContent='';return;}
   $('goods').classList.remove('hidden');
   $('gTitle').textContent=pl>=0?'번 돈으로 지금 살 수 있는 것':'안 사서 지킨 돈';
-  $('gDesc').textContent=`${g.n} ${n.toLocaleString('ko-KR')}${g.u}${pl>=0?'':' 값'}`;
-  $('gSrc').textContent=`가격 기준: ${g.n} ${won(g.p)} (${g.src})`;
+  $('gGrid').innerHTML=items.map(g=>`<div class="gc"><div class="gi">${g.ic}</div><span>${g.n}</span><b>${Math.floor(Math.abs(pl)/g.p).toLocaleString('ko-KR')}${g.u}${pl>=0?'':' 값'}</b></div>`).join('');
+  /* 더 보여 줄 물건이 없으면 '다른 걸로' 버튼을 숨긴다 */
+  $('gMore').classList.toggle('hidden',GOODS.filter(g=>Math.abs(pl)>=g.p).length<=items.length);
+  $('gSrc').textContent='가격 기준: '+items.map(g=>`${g.n} ${won(g.p)}(${g.src})`).join(' · ');
 }
+function paintFun(){
+  const l=last,mult=l.value/l.cost;
+  $('react').textContent=reaction(mult);
+  if(goodsLast!==l){goodsLast=l;goodsRound=0;}
+  paintGoods();
+}
+$('gMore').addEventListener('click',()=>{goodsRound++;if(!goodsMoreSent){goodsMoreSent=true;track('goods_more');}paintGoods();});
 const _render=render;render=function(){_render();paintFun();};
 
 /* 오늘의 타임머신: 날짜마다 바뀌는 시나리오, 누르면 바로 계산 */
