@@ -10,7 +10,8 @@
 //   기업 행사 보정: 거래소의 전일대비는 기업 행사 날 '기준가' 대비라서, 기준가 = 종가 - 전일대비 가 전날 종가와 다르면
 //         그 비율(전날 종가 ÷ 기준가)만큼 그 전 가격을 나눠 맞춘다(액면분할·병합·무상증자·주식배당·유상증자 권리락).
 //         분할·병합은 상장 주식 수 비율이 깔끔한 비율(5배, 1/10 등)이면 그 값을 쓴다(기준가는 호가 단위 반올림으로 4.99처럼 나옴).
-//         인적분할은 그날 새로 상장한 회사 주식(같은 종류 주식, 주식 수·액면 비율, 이름으로 찾음)을 그날 종가로 원래 종목에 다시 넣은 것으로 계산한다.
+//         인적분할은 그날 새로 상장한 회사 주식(같은 종류 주식, 주식 수·액면 비율, 이름으로 찾음, 4개 회사까지)을 그날 종가로 원래 종목에 다시 넣은 것으로 계산한다.
+//         자사주에 신설 회사 주식을 주지 않아 신설 주식 수가 모자라면 주주 1주가 받은 몫(액면 비율 × 줄어든 비율)으로 계산한다.
 //         현금배당은 기준가를 바꾸지 않으므로 보정하지 않는다(2023-12-27 삼성전자로 확인).
 //   종류: R 권리락(주식 수 그대로, 기준가만 바뀜) · S 분할·병합 · D 인적분할 · X 비율 확인 필요(거래소 기준가 비율을 씀)
 //   판정 규칙을 바꾸면 KR_RULES를 올리고 backfill=kr로 다시 받는다. 다시 받는 동안은 kr-build에 쓰고 다 받으면 kr과 바꾼다
@@ -236,19 +237,31 @@ const yesterday = addDays(today, -1);
 const KR_LIVE = `${DIR}/kr`, KR_BUILD = `${DIR}/kr-build`;
 const readJSON = async p => { try { return JSON.parse(await readFile(p, 'utf8')); } catch { return null; } };
 // 기업 행사 판정 규칙 판. 규칙을 바꾸면 올리고, 처음부터 다시 받아(backfill=kr) 과거 행사에도 같은 규칙을 적용한다
-const KR_RULES = 2;
-// 인적분할 신설 회사 찾기(2026-12-22 강화). 2010~2026 과거 수집에서 우연히 같은 날 상장한 회사를 신설 회사로 잘못 붙인 7건
+const KR_RULES = 3;
+// 인적분할 신설 회사 찾기(2판 2026-12-22, 3판 2026-12-23). 2010~2026 과거 수집에서 우연히 같은 날 상장한 회사를 신설 회사로 잘못 붙인 7건
 // (CS홀딩스·두산 3종·하이소닉·KPX케미칼·한울앤제주)을 막으려고 아래 조건을 모두 본다.
 // 1) 같은 종류 주식: 보통주(코드 끝 0)는 보통주끼리, 우선주는 이름 끝(우·2우B…)이 같은 것끼리
 // 2) 주식 수가 맞는다: 남은 비율 + 신설 비율 합이 1·2·5·10…(존속·신설이 같은 비율로 액면을 나눔)이거나,
 //    존속 회사 주식이 줄었을 때(남은 비율 < 1) 신설 주식 수 ÷ 줄어든 비율이 액면 비율(1·2·2.5·5·10·12.5·20·25·50·100 또는 그 역수)
 // 3) 이름에 겹치는 두 글자가 있다. 이름이 달라도(NAVER→NHN엔터테인먼트, 신세계→이마트) 합이 1에 0.1% 안으로 맞으면 받는다
+// 3판에서 더한 것(2판 결과 점검에서 놓친 큰 종목 5건):
+// - 신설 회사 4개까지 본다(효성 2018: 효성중공업·효성티앤씨·효성첨단소재·효성화학)
+// - 영문 두 글자 이상은 한글 읽기로도 이름을 비교한다(KCC 2020 → 케이씨씨글라스)
+// - 자사주에 신설 회사 주식을 주지 않으면 신설 주식 수가 자사주 몫만큼 적다(GS리테일 2024, 삼양홀딩스 2025, 한화 2026 보통주).
+//   신설 회사 1개이고 이름이 겹치며 모자란 몫이 15% 미만일 때만 받고, 주주 1주가 받은 몫(액면 비율 × 줄어든 비율)으로 계산한다
+const KO_LETTER = { A: '에이', B: '비', C: '씨', D: '디', E: '이', F: '에프', G: '지', H: '에이치', I: '아이', J: '제이', K: '케이', L: '엘', M: '엠', N: '엔', O: '오', P: '피', Q: '큐', R: '알', S: '에스', T: '티', U: '유', V: '브이', W: '더블유', X: '엑스', Y: '와이', Z: '제트' };
+const koFlat = s => String(s || '').toUpperCase().replace(/[^0-9A-Z가-힣]/g, '').replace(/[A-Z]/g, ch => KO_LETTER[ch]);
+const latinRuns = s => (String(s || '').toUpperCase().match(/[A-Z]{2,}/g) || []).map(koFlat);
 const NAME_STOP = new Set(['홀딩', '딩스', '지주', '산업', '전자', '화학', '건설', '제약', '바이', '이오', '그룹', '코리', '리아', '테크', '인터', '에너', '너지', '시스', '스템', '통신', '금융', '증권', '보험', '은행', '케미', '미칼', '스팩', '기업', '인수', '목적', '글로', '로벌', '엔터', '테인', '인먼', '먼트', '반도', '도체', '소재', '머티', '리얼', '얼즈', '코퍼', '퍼레', '레이', '이션', '디스', '스커', '커버', '버리', '대한', '한국', '중공', '공업']);
 const grams = s => { const t = String(s || '').toUpperCase().replace(/\(.*\)$/, '').replace(/[^0-9A-Z가-힣]/g, '').replace(/[0-9]*우B?$/, ''); const g = new Set(); for (let i = 0; i + 2 <= t.length; i++) { const x = t.slice(i, i + 2); if (!NAME_STOP.has(x)) g.add(x); } return g; };
-const related = (kidName, names) => { const k = grams(kidName); return names.some(n => [...grams(n)].some(x => k.has(x))); };
+const related = (kidName, names) => {
+  const k = grams(kidName), kf = koFlat(kidName), kr = latinRuns(kidName);
+  return names.some(n => [...grams(n)].some(x => k.has(x)) || latinRuns(n).some(w => kf.includes(w)) || kr.some(w => koFlat(n).includes(w)));
+};
 const shareClass = (code, name) => /0$/.test(code) ? 'C' : ((String(name || '').replace(/\(.*\)$/, '').match(/(\d?우[A-Z]?)$/) || [])[1] || 'P').replace(/^1우/, '우');
 const NICE = [1, 2, 2.5, 5, 10, 12.5, 20, 25, 50, 100];
 const niceDev = x => { let best = Infinity; if (x > 0) for (const n of NICE) best = Math.min(best, Math.abs(x / n - 1), Math.abs(x * n - 1)); return best; };
+const NICE_ALL = [...NICE, ...NICE.slice(1).map(n => 1 / n)];
 // 분할·병합 배수는 상장 주식 수 비율로 정한다. 기준가는 호가 단위로 반올림돼 5가 4.99처럼 나오기 때문(NAVER 2018, 카카오 2021).
 // 주식 수 비율이 분할·병합에 쓰는 비율(2~100배, 1/2~1/100, 분모·분자 5 이하 분수)에 0.1% 안으로 맞을 때만 쓰고, 아니면 거래소 기준가 비율을 그대로 쓴다
 // (같은 날 전환사채 주식 등이 함께 상장되면 주식 수 비율이 5.09처럼 어긋나므로 그때는 기준가 비율 5가 맞다)
@@ -324,19 +337,30 @@ async function updateKR(src) {
     let best = null;
     const test = ks => {
       const k = ks.reduce((a, b) => a + b.shares / prevShares, 0), sum = rs + k;
-      const dev = Math.min(niceDev(sum) < 0.003 ? niceDev(sum) : Infinity, rs < 0.999 && niceDev(k / (1 - rs)) < 0.005 ? niceDev(k / (1 - rs)) : Infinity);
+      let dev = Math.min(niceDev(sum) < 0.003 ? niceDev(sum) : Infinity, rs < 0.999 && niceDev(k / (1 - rs)) < 0.005 ? niceDev(k / (1 - rs)) : Infinity), adj = null;
+      if (dev === Infinity && ks.length === 1 && rs < 0.999 && Math.abs(e.rp / rs - 1) >= 0.02) {
+        // 자사주 몫이 빠진 경우: 신설 주식 수 ÷ 줄어든 비율이 액면 비율보다 조금(15% 미만) 작다. 그 액면 비율로 주주 1주의 몫을 정한다
+        // (기준가 비율이 주식 수 비율과 같으면 그냥 주식 병합이라 보지 않는다: 같은 날 계열사가 상장해도 붙이지 않게)
+        const q = k / (1 - rs); let m = null;
+        for (const n of NICE_ALL) if (n >= q * 1.0005 && n * 0.85 <= q && (m === null || n < m)) m = n;
+        if (m !== null) { adj = m * (1 - rs); dev = 0.01 + (1 - q / m); }
+      }
       if (dev === Infinity) return;
       const named = ks.every(b => related(b.name, names));
+      if (adj !== null && !named) return;
       if (!named && Math.abs(sum - 1) >= 0.001) return;
       // 같은 날 이름이 겹치는 신설 회사가 여럿이면 다 넣은 조합을 고른다(한 회사만으로도 액면 비율이 우연히 맞을 수 있어서)
       const score = (named ? 0 : 1) + dev - 0.01 * ks.length;
-      if (!best || score < best.score) best = { ks, score };
+      if (!best || score < best.score) best = { ks: adj !== null ? [{ ...ks[0], adj }] : ks, score };
     };
     for (let i = 0; i < cand.length; i++) {
       test([cand[i]]);
       for (let j = i + 1; j < cand.length; j++) {
         test([cand[i], cand[j]]);
-        for (let k = j + 1; k < cand.length; k++) test([cand[i], cand[j], cand[k]]);
+        for (let k = j + 1; k < cand.length; k++) {
+          test([cand[i], cand[j], cand[k]]);
+          for (let l = k + 1; l < cand.length; l++) test([cand[i], cand[j], cand[k], cand[l]]);
+        }
       }
     }
     return best ? best.ks : null;
@@ -368,8 +392,10 @@ async function updateKR(src) {
         // 인적분할을 먼저 본다(신설 회사 조건이 엄격해서 우연히 맞을 일이 드물다). 그다음 분할·병합, 둘 다 아니면 확인 필요
         const kids = findKids(e, born);
         if (kids) {
-          ratio = e.rs + kids.reduce((a, k) => a + (k.shares / e.prevShares) * k.close / e.r.close, 0);
-          type = 'D'; note = kids.map(k => `${k.name} ${+(k.shares / e.prevShares).toFixed(6)}주`).join(', ');
+          const per = k => k.adj ?? k.shares / e.prevShares;
+          ratio = e.rs + kids.reduce((a, k) => a + per(k) * k.close / e.r.close, 0);
+          type = 'D'; note = kids.map(k => `${k.name} ${+per(k).toFixed(6)}주`).join(', ');
+          if (kids[0].adj != null) console.log(`  ${e.code} ${day}: 신설 주식 수 ${+(kids[0].shares / e.prevShares).toFixed(6)}주가 액면 비율보다 적어 자사주 몫 제외로 보고 ${+kids[0].adj.toFixed(6)}주로 계산`);
         } else if (Math.abs(e.rp / e.rs - 1) < 0.02) { type = 'S'; const f = simpleFrac(e.rs); if (f) ratio = f; }
         else type = 'X';
       }
