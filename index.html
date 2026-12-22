@@ -58,6 +58,11 @@ input[type=date]{font-size:16px}
 .list .none{display:block;cursor:default;color:var(--faint);font-size:14px;line-height:1.5}
 .list .none:hover{background:none}
 .list .none .none-go{display:block;margin-top:8px;border:0;background:none;padding:0;color:var(--accentInk);font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;text-align:left}
+.ch{position:relative}
+.ch svg{display:block;width:100%;height:auto}
+.cl{position:absolute;white-space:nowrap;font-size:12px;font-weight:700;line-height:22px;height:22px;padding:0 7px;border-radius:11px;background:var(--card);box-shadow:0 0 0 1px var(--line);pointer-events:none}
+.cl-s{color:var(--sub)}
+.cl-p{color:var(--up)}
 .vs .sugg{min-width:0}
 .vs input{font-size:15px;padding:0 10px}
 .vs .list{min-width:220px}
@@ -80,6 +85,7 @@ input[type=date]{font-size:16px}
 .res-q{font-size:14px;color:var(--sub);line-height:1.5}
 .res-q b{color:var(--ink)}
 .big{font-size:44px;font-weight:800;letter-spacing:-.04em;line-height:1.15;font-variant-numeric:tabular-nums;margin:4px 0}
+.big.long{font-size:34px}
 .delta{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
 .meta{font-size:13px;color:var(--faint);margin-top:4px}
 .up{color:var(--up)}.down{color:var(--down)}
@@ -285,8 +291,8 @@ select{width:100%;height:52px;padding:0 10px;border:1.5px solid var(--line);bord
     <summary><h2 style="display:inline">계산 내역</h2><span class="sumhint">눌러서 보기</span></summary>
     <div style="margin-top:10px">
     <div class="kv"><span>넣은 돈</span><b id="cost"></b></div>
-    <div class="kv"><span>산 가격</span><b id="p0"></b></div>
-    <div class="kv"><span>기준일 가격</span><b id="p1"></b></div>
+    <div class="kv"><span>살 때 가격</span><b id="p0"></b></div>
+    <div class="kv"><span>팔 때 가격</span><b id="p1"></b></div>
     <div class="kv"><span>보유 수량</span><b id="sh"></b></div>
     <div class="kv hidden" id="cashRow"><span>1주가 안 돼 남은 돈</span><b id="cash"></b></div>
     <div class="kv"><span>연평균 수익률</span><b id="cagr"></b></div>
@@ -761,7 +767,7 @@ function render(){
   const M=inUSD?usd:won,S=inUSD?usdS:sgn;
   const amtTxt=l.shareMode==='amt'?korMoney(l.cost):`${Math.round(l.shares).toLocaleString('ko-KR')}주`;
   $('rq').innerHTML=`<b>${ymd(l.c0.date)}</b>에 <b>${esc(l.pick.name)}</b> ${amtTxt}${l.shareMode==='amt'?'어치':''} 샀다면<br>${ymd(l.c1.date)} 기준`;
-  countUp($('value'),value,M);
+  $('value').classList.toggle('long',M(value).length>11);countUp($('value'),value,M); /* 10억원대 이상은 한 줄에 들어가게 글자를 줄인다 */
   $('pl').textContent=`${S(pl)} (${pct(ret)})`;$('pl').className='delta '+cls(pl);
   const per=l.years>=1?`${l.years.toFixed(1)}년`:`${Math.max(1,Math.round(l.years*12))}개월`;
   $('meta').textContent=`${per} 보유 · 연평균 ${l.years>=1?pct(Math.pow(value/cost,1/l.years)-1):'-'}${us?(inUSD?' · 달러 기준':(FxAPI.live?' · 실제 환율 반영':' · 가상 환율(실제 아님)')):''}`;
@@ -782,7 +788,7 @@ function render(){
   $('sh').textContent=(us&&l.shareMode==='amt'?l.shares.toFixed(4):Math.round(l.shares*10000)/10000).toLocaleString('ko-KR')+'주';
   $('cashRow').classList.toggle('hidden',!(l.cash>0));if(l.cash>0)$('cash').textContent=won(l.cash);
   $('cagr').textContent=l.years>=1?pct(Math.pow(value/cost,1/l.years)-1):'1년 미만';
-  drawChart(l.series,l.shares,us&&!inUSD,cost,(inUSD?l.ext.USD:l.ext.KRW).high,inUSD?0:l.cash);
+  drawChart(l.series,l.shares,us&&!inUSD,cost,(inUSD?l.ext.USD:l.ext.KRW).high,inUSD?0:l.cash,{p0:price(l.c0.close,l.pick.market),p1:price(l.c1.close,l.pick.market),up:value>=cost});
   if(us)paintBep();
   $('fxWarn').classList.toggle('hidden',!(us&&!FxAPI.live));
   $('pxWarn').classList.toggle('hidden',PriceAPI.live(l.pick.symbol));
@@ -810,19 +816,34 @@ function renderRank(){
 }
 $('more').addEventListener('click',()=>{showAll=!showAll;if(showAll)track('rank_more');renderRank();});
 
-function drawChart(s,shares,us,cost,peak,cash=0){
+function drawChart(s,shares,us,cost,peak,cash=0,lab={}){
   if(peak&&!s.some(p=>p.date===peak.date)){s=[...s,{date:peak.date,close:peak.close,fx:peak.fx}].sort((a,b)=>a.date<b.date?-1:1);}
-  const W=520,H=150,P=4;const vals=s.map(p=>shares*p.close*(us?p.fx*(1-EX_SPREAD):1)+cash);
+  /* 살 때·팔 때 가격과 최고점 라벨은 선이 지나가지 않는 위·아래 띠에 둔다(선과 겹치지 않게).
+     화면 1px이 차트 좌표로 몇 칸인지(u) 구해 띠 높이를 라벨 높이(22px)에 맞춘다 */
+  const W=520,P=4,cw=$('chart').clientWidth||340,u=W/cw,th=22*u,band=th+5*u,H=Math.round(124+2*band);
+  const vals=s.map(p=>shares*p.close*(us?p.fx*(1-EX_SPREAD):1)+cash);
   const mn=Math.min(cost,...vals),mx=Math.max(cost,...vals),rg=mx-mn||1;
-  const X=i=>P+i*(W-2*P)/(vals.length-1||1),Y=v=>H-P-(v-mn)/rg*(H-P-(peak?26:P));
+  const X=i=>P+i*(W-2*P)/(vals.length-1||1),Y=v=>H-band-(v-mn)/rg*(H-2*band);
   const pts=vals.map((v,i)=>X(i).toFixed(1)+' '+Y(v).toFixed(1));
-  const end=vals[vals.length-1],col=end>=cost?'var(--up)':'var(--down)';
-  $('chart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="평가 금액 추이">
+  const n=vals.length-1,end=vals[n],col=end>=cost?'var(--up)':'var(--down)';
+  const pi=peak?s.findIndex(p=>p.date===peak.date):-1;
+  const tw=t=>([...t].reduce((a,ch)=>a+(/[가-힣]/.test(ch)?12.5:ch===' '?3.5:7.2),0)+14)*u;
+  const top=(H-band)+(band-th)/2,TOPY=(band-th)/2,inTop=y=>y<H/2;
+  const labs=[],hit=(a,b)=>a.y===b.y&&a.x<b.x+b.w&&b.x<a.x+a.w;
+  if(lab.p0){const t=`살 때 ${lab.p0}`,w=tw(t);labs.push({t,c:'s',x:0,y:inTop(Y(vals[0]))?TOPY:top,w});}
+  if(lab.p1&&n>0){const t=`팔 때 ${lab.p1}`,w=tw(t);let b={t,c:'e',x:W-w,y:inTop(Y(end))?TOPY:top,w};
+    if(labs.some(a=>hit(a,b)))b.y=b.y===TOPY?top:TOPY;labs.push(b);}
+  /* 최고점은 위 띠에, 다른 라벨과 겹치면 표시(동그라미)만 남긴다 */
+  if(pi>0&&pi<n){const t='최고점',w=tw(t),b={t,c:'p',x:Math.max(0,Math.min(W-w,X(pi)-w/2)),y:TOPY,w};if(!labs.some(a=>hit(a,b)))labs.push(b);}
+  const L=labs.map(b=>`<span class="cl cl-${b.c}" style="${b.c==='e'?`right:0;color:${col}`:`left:${(b.x/W*100).toFixed(2)}%`};top:${(b.y/H*100).toFixed(2)}%">${esc(b.t)}</span>`).join('');
+  $('chart').innerHTML=`<div class="ch"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="평가 금액 추이${lab.p0?`. 살 때 ${lab.p0}, 팔 때 ${lab.p1}`:''}">
   <defs><linearGradient id="gf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".18"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
-  <path d="M${pts.join('L')}L${X(vals.length-1)} ${H}L${X(0)} ${H}Z" fill="url(#gf)"/>
+  <path d="M${pts.join('L')}L${X(n)} ${H-band}L${X(0)} ${H-band}Z" fill="url(#gf)"/>
   <line x1="0" x2="${W}" y1="${Y(cost)}" y2="${Y(cost)}" stroke="var(--faint)" stroke-dasharray="3 4" stroke-width="1"/>
   <path d="M${pts.join('L')}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="${X(vals.length-1)}" cy="${Y(end)}" r="4" fill="${col}"/>${(()=>{if(!peak)return'';const i=s.findIndex(p=>p.date===peak.date);if(i<0||i===vals.length-1)return'';const x=X(i),y=Y(vals[i]),anc=x>W*.75?'end':x<W*.25?'start':'middle';return `<circle cx="${x}" cy="${y}" r="5" fill="var(--card)" stroke="var(--up)" stroke-width="2.5"/><text x="${x}" y="${y-11}" text-anchor="${anc}" font-size="13" font-weight="700" fill="var(--up)">최고점</text>`;})()}</svg>
+  ${lab.p0?`<circle cx="${X(0)}" cy="${Y(vals[0])}" r="4.5" fill="var(--card)" stroke="var(--sub)" stroke-width="2.2"/>`:''}
+  <circle cx="${X(n)}" cy="${Y(end)}" r="4.5" fill="${col}"/>
+  ${pi>0&&pi<n?`<circle cx="${X(pi)}" cy="${Y(vals[pi])}" r="5" fill="var(--card)" stroke="var(--up)" stroke-width="2.5"/>`:''}</svg>${L}</div>
   <div class="axis"><span>${ymd(s[0].date)}</span><span>점선은 넣은 돈</span><span>${ymd(s[s.length-1].date)}</span></div>`;
 }
 
