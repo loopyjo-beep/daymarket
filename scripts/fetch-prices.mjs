@@ -295,6 +295,10 @@ async function updateKR(src) {
   if (building) console.log(`KR: ${fresh ? '처음부터 다시 받기 시작' : '다시 받기 이어서'}(${KR_BUILD}). 다 받을 때까지 화면은 ${KR_LIVE}를 그대로 쓴다`);
   let days = [], seen = new Set(), universe = null, srcs = {}, calls = 0;
   const recs = new Map();
+  // 기업 행사 원자료(2026-12-23): 판정 규칙을 고쳐도 처음부터 다시 받지 않고 다시 판정할 수 있게 행사 날의 원래 값을 남긴다.
+  // KRX OPEN API는 2027-01-29에 끝나서 그 뒤에는 2010년부터의 원자료를 다시 받을 수 없다.
+  // days[날짜] = { e: [[코드, 전 이름, 그날 이름, 전날 종가, 종가, 전일대비, 전날 주식 수, 주식 수]], b: [[코드, 이름, 주식 수, 종가]](그날 처음 보인 종목) }
+  const raw = (!fresh && await readJSON(`${KRDIR}/_events.json`)) || { v: 1, from: null, days: {} };
   if (!fresh) {
     days = JSON.parse(await readFile(`${KRDIR}/days.json`, 'utf8')).d;
     seen = new Set(st.seen || []); srcs = st.srcs || {};
@@ -390,6 +394,8 @@ async function updateKR(src) {
       if (r.name) rec.name = r.name;
       rec.mkt = r.mkt; if (r.cap > 0) rec.cap = r.cap;
     }
+    if (!raw.from) raw.from = day;
+    if (evs.length) raw.days[day] = { e: evs.map(e => [e.code, e.pname, e.r.name, e.prev, e.r.close, e.r.chg, e.prevShares, e.r.shares]), b: born.map(r => [r.code, r.name, r.shares, r.close]) };
     for (const e of evs) {
       let ratio = e.rp, type = 'R', note = '';
       if (Math.abs(e.rs - 1) >= 0.003) {
@@ -422,6 +428,7 @@ async function updateKR(src) {
     L.sort((a, b) => b[4] - a[4] || (a[0] < b[0] ? -1 : 1));
     const source = srcs.KRX && srcs.FSC ? `${SRC_KRX} + ${SRC_FSC}` : srcs.FSC ? SRC_FSC : SRC_KRX;
     await writeFile(`${KRDIR}/list.json`, JSON.stringify({ updated: now, first: days[0], last: days[lastIdx], source, s: L }));
+    await writeFile(`${KRDIR}/_events.json`, JSON.stringify({ v: 1, from: raw.from, last: days[lastIdx], updated: now, days: raw.days }));
     await writeFile(`${KRDIR}/_state.json`, JSON.stringify({ v: 2, rules: rulesFrom, last: lastDone, updated: now, backfilling, universe: backfilling && universe ? [...universe] : undefined,
       srcs, seen: [...seen], prev: Object.fromEntries([...recs].filter(([, r]) => r.shares > 0).map(([k, r]) => [k, r.shares])) }));
     // 과거 수집이 다 끝난 뒤에만 화면이 새 파일을 쓰게 한다(도중에 화면이 옛날 날짜에서 멈춘 시세를 보여 주지 않도록)
