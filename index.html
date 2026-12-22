@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>살껄말껄 · 그때 샀다면 지금 얼마</title>
-<meta name="description" content="그 주식, 그때 샀다면 지금 얼마일까요? 살껄말껄에서 종목과 날짜만 고르면 원화로 바로 계산해 드려요. 미국 주식은 환율까지 반영합니다.">
+<meta name="description" content="그 주식, 그때 샀다면 지금 얼마일까요? 살껄말껄에서 코스피·코스닥 종목과 날짜만 고르면 원화로 바로 계산해 드려요. 미국주식은 환율 성적표로 환율 몫까지 따져 봐요.">
 <meta property="og:title" content="그 주식, 그때 샀다면 지금 얼마일까?">
-<meta property="og:description" content="종목과 날짜만 고르면 바로 계산. 미국 주식은 환율까지.">
+<meta property="og:description" content="종목과 날짜만 고르면 바로 계산. 미국주식은 환율 몫까지.">
 <!-- 이름을 바꾸면 title, og:site_name, manifest.webmanifest, capacitor.config.json도 함께 고친다(CLAUDE.md 참고) -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="살껄말껄">
@@ -57,6 +57,7 @@ input[type=date]{font-size:16px}
 .list small{color:var(--faint)}
 .list .none{display:block;cursor:default;color:var(--faint);font-size:14px;line-height:1.5}
 .list .none:hover{background:none}
+.list .none .none-go{display:block;margin-top:8px;border:0;background:none;padding:0;color:var(--accentInk);font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;text-align:left}
 .vs .sugg{min-width:0}
 .vs input{font-size:15px;padding:0 10px}
 .vs .list{min-width:220px}
@@ -189,7 +190,7 @@ select{width:100%;height:52px;padding:0 10px;border:1.5px solid var(--line);bord
 <section class="view active" id="view-calc">
 <p class="eyebrow">투자 타임머신</p>
 <h1>그 주식, 그때 샀다면<br>지금 얼마일까?</h1>
-<p class="lead">종목과 날짜만 고르면 바로 계산해 드려요.<br>미국 주식은 환율까지 반영해 원화로 보여드립니다.</p>
+<p class="lead" id="lead">종목과 날짜만 고르면 바로 계산해 드려요.<br>코스피·코스닥 상장 주식 전 종목을 원화로 보여드립니다.</p>
 
 <button class="daily" id="daily" type="button">
   <span class="ic" id="dailyIc">⏳</span>
@@ -412,6 +413,13 @@ const SYMBOLS=[
 const SEARCH_ALIAS=[['케이티앤지','kt&g'],['에이치엠엠','hmm'],['에쓰오일','s-oil'],['에스오일','s-oil'],['엔에이치엔','nhn'],['포스코홀딩스','posco홀딩스'],['포스코','posco'],['네이버','naver'],['에스케이','sk'],['엘지','lg'],['케이티','kt'],['씨제이','cj'],['지에스','gs'],['엘에스','ls'],['에이치디','hd'],['케이비','kb'],['디비','db'],['에이치엘','hl'],['비지에프','bgf'],['오씨아이','oci'],['케이씨씨','kcc'],['디엘','dl'],['에스엠','sm'],['와이지','yg'],['제이와이피','jyp']];
 const SEARCH_NICK={'삼전':'삼성전자','삼전우':'삼성전자우','하닉':'sk하이닉스','하이닉스':'sk하이닉스','현차':'현대차','기아차':'기아','카뱅':'카카오뱅크','삼바':'삼성바이오로직스','엔솔':'lg에너지솔루션','엘엔솔':'lg에너지솔루션','셀트':'셀트리온','한전':'한국전력','포스코':'posco홀딩스','삼물':'삼성물산','삼전자':'삼성전자'};
 const isKRCode=s=>/^\d[0-9A-Z]{5}$/.test(s);
+/* 미국 주식: 실제 시세 파일이 생기기 전에는 칩·오늘의 타임머신·검색·대결 기본값·첫 화면 문구에서 뺀다(2026-12-22 사용자 요청).
+   Marketstack 키를 넣어 data/prices/<종목>.json이 생기면 자동으로 다시 보인다(오늘의 타임머신은 그 기간 시세가 있을 때만) */
+const usOn=()=>SYMBOLS.some(x=>x.m==='US'&&PriceAPI.live(x.s));
+/* 검색 결과가 없을 때 미국 주식을 찾은 것인지 본다(환율 성적표로 안내하고 search_us로 수요를 센다) */
+const US_NAMES=['엔비디아','엔디비아','테슬라','애플','마이크로소프트','아마존','알파벳','구글','메타','팔란티어','브로드컴','넷플릭스','코카콜라','인텔','퀄컴','오라클','버크셔','디즈니','나이키','코인베이스','스트래티지','아이온큐','슈드','나스닥','에스앤피','s&p','tqqq','soxl','qqq','spy','voo','schd','jepi','tsla','nvda','aapl','msft','amzn','googl','pltr','avgo'];
+const isUSQuery=q=>{q=String(q||'').trim().toLowerCase().replace(/\s+/g,'');if(!q)return false;
+  return /^[a-z.]{1,5}$/.test(q)||US_NAMES.some(n=>q.includes(n))||SYMBOLS.some(x=>x.m==='US'&&x.n.toLowerCase().replace(/\s+/g,'').includes(q));};
 
 const START='2000-01-03'; /* 환율 기준 첫날. 종목은 시세 파일의 첫 날짜(국내 KRX 2010~, 미국 Marketstack 무료 1년·Basic 10년)로 다시 제한된다 */
 function hash(str){let h=2166136261;for(const c of str){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}return h>>>0;}
@@ -555,7 +563,7 @@ const PriceAPI=(()=>{
     async search(q){await ensure();if(!kr)return MockProvider.search(q);q=q.trim().toLowerCase().replace(/\s+/g,'');if(!q)return[];
       const qs=[q];for(const[a,b]of SEARCH_ALIAS)if(q.includes(a))qs.push(q.replace(a,b));if(SEARCH_NICK[q])qs.push(SEARCH_NICK[q]);
       const sc=(nm,code)=>{let best=-1;for(const v of qs){const s=nm===v||code===v?0:nm.startsWith(v)||code.startsWith(v)?1:nm.includes(v)?2:-1;if(s>=0&&(best<0||s<best))best=s;}return best;};const out=[];
-      for(const x of SYMBOLS){if(x.m!=='US')continue;const s=sc(x.n.toLowerCase().replace(/\s+/g,''),x.s.toLowerCase());if(s>=0)out.push([s,1e15,x.s,x.n,'US','미국']);}
+      for(const x of SYMBOLS){if(x.m!=='US'||!live(x.s))continue;const s=sc(x.n.toLowerCase().replace(/\s+/g,''),x.s.toLowerCase());if(s>=0)out.push([s,1e15,x.s,x.n,'US','미국']);}
       kr.arr.forEach((e,i)=>{if(e.dl)return;const s=sc(kr.key[i],e.s.toLowerCase());if(s>=0)out.push([s,e.cap,e.s,e.n,'KR',e.x]);});
       out.sort((a,b)=>a[0]-b[0]||b[1]-a[1]);
       return out.slice(0,8).map(([,,s,n,m,x])=>({symbol:s,name:n,market:m,currency:m==='KR'?'KRW':'USD',sub:x}));},
@@ -580,7 +588,7 @@ function paintBadge(){const b=document.querySelector('.demo');if(!b)return;const
   const krL=kr.every(s=>PriceAPI.live(s.s)),usL=us.every(s=>PriceAPI.live(s.s)),anyL=PriceAPI.anyLive();
   /* 일부 시장만 실제일 때 전체가 실제인 것처럼 보이지 않게 시장별로 표시 */
   b.textContent=krL&&usL?(x?'베타 · 실제 시세(종가)':'베타 · 실제 주가 · 가상 환율')
-    :krL?'베타 · 국내 실제 주가 · 미국 가상':usL?'베타 · 미국 실제 주가 · 국내 가상'
+    :krL?(usOn()?'베타 · 국내 실제 주가 · 미국 가상':'베타 · 국내 실제 주가'):usL?'베타 · 미국 실제 주가 · 국내 가상'
     :anyL?'베타 · 일부 종목만 실제 주가':x?'데모 · 가상 주가 · 실제 환율':'데모 · 가상 시세';
   const n=$('srcNote');if(n)n.textContent=`주가: ${PriceAPI.name} · 환율: ${FxAPI.name}`;}
 Promise.all([PriceAPI.ensure(),FxAPI.ensure()]).then(paintBadge);
@@ -626,8 +634,11 @@ const today=iso(new Date(Date.now()+9*3600000));
 let pick=null,mode='amt',last=null,act=-1,cur='KRW',showAll=false;
 
 /* 칩 */
-const POP=['NVDA','TSLA','005930','AAPL','000660','QQQ'];
-$('symChips').innerHTML=POP.map(s=>{const x=SYMBOLS.find(y=>y.s===s);return `<button type="button" class="chip" data-s="${s}">${x.n}</button>`;}).join('');
+const POP_ALL=['NVDA','TSLA','005930','AAPL','000660','QQQ'],POP_KR=['005930','000660','005380','035420','035720','373220'];
+/* 미국 칩은 시세 파일이 있는 종목만 넣고, 모자라면 국내 칩으로 채운다 */
+function renderChips(){const P=usOn()?[...POP_ALL.filter(x=>SYMBOLS.find(y=>y.s===x).m==='KR'||PriceAPI.live(x)),...POP_KR].filter((x,i,a)=>a.indexOf(x)===i).slice(0,6):POP_KR;
+  $('symChips').innerHTML=P.map(s=>{const x=SYMBOLS.find(y=>y.s===s);return `<button type="button" class="chip" data-s="${s}">${x.n}</button>`;}).join('');}
+renderChips();
 const yearsAgo=y=>{const d=new Date(today);d.setFullYear(d.getFullYear()-y);return iso(d);};
 const DATES=[['1년 전',yearsAgo(1)],['3년 전',yearsAgo(3)],['5년 전',yearsAgo(5)],['10년 전',yearsAgo(10)],['코로나 폭락 때','2020-03-23']];
 $('dateChips').innerHTML=DATES.map(([l,d])=>`<button type="button" class="chip" data-d="${d}">${l}</button>`).join('');
@@ -660,20 +671,25 @@ $('amtChips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(
 $('d0').addEventListener('change',syncChips);
 
 /* 종목 검색 (타임머신과 대결이 같이 쓴다) */
-let searchNoneSent=false;
+let searchNoneSent=false,searchUsSent=false;
 function attachSearch(inp,L,onPick,onType){let tm,act=-1;
   const pickIt=x=>{L.classList.add('hidden');inp.setAttribute('aria-expanded','false');onPick(x);};
   inp.addEventListener('input',()=>{if(onType)onType();inp.setAttribute('aria-expanded','false');clearTimeout(tm);tm=setTimeout(async()=>{
     const q=inp.value;const r=await PriceAPI.search(q);if(inp.value!==q)return;act=-1;
     if(!q.trim()){L.classList.add('hidden');return;}
-    if(!r.length){if(!searchNoneSent){searchNoneSent=true;track('search_none');}L.innerHTML=`<div class="none">찾는 종목이 없어요.${PriceAPI.krCount?' 국내 상장 주식과 미국 대표 10종목을 계산할 수 있어요.':''}</div>`;L._r=[];L.classList.remove('hidden');return;}
+    if(!r.length){const us=!usOn()&&isUSQuery(q);
+      if(us){if(!searchUsSent){searchUsSent=true;track('search_us');}}else if(!searchNoneSent){searchNoneSent=true;track('search_none');}
+      L.innerHTML=us?`<div class="none">미국 주식은 아직 실제 시세를 연결하지 않아 계산할 수 없어요.<button type="button" class="none-go" data-go="fxr">내 미국주식의 환율 몫은 환율 성적표에서 볼 수 있어요 ›</button></div>`
+        :`<div class="none">찾는 종목이 없어요.${PriceAPI.krCount?(usOn()?' 국내 상장 주식과 미국 대표 10종목을 계산할 수 있어요.':' 지금은 코스피·코스닥 상장 주식을 계산할 수 있어요.'):''}</div>`;
+      L._r=[];L.classList.remove('hidden');return;}
     L.innerHTML=r.map((x,i)=>`<div data-i="${i}" role="option"><span>${esc(x.name)}</span><small>${esc(x.symbol)} · ${x.market==='KR'?(x.sub||'국내'):'미국'}</small></div>`).join('');
     L._r=r;L.classList.remove('hidden');inp.setAttribute('aria-expanded','true');},120);});
   inp.addEventListener('keydown',e=>{if(L.classList.contains('hidden')||!(L._r&&L._r.length))return;const items=[...L.children];
     if(e.key==='ArrowDown')act=Math.min(items.length-1,act+1);else if(e.key==='ArrowUp')act=Math.max(0,act-1);
     else if(e.key==='Enter'&&act>=0){e.preventDefault();pickIt(L._r[act]);return;}else return;
     e.preventDefault();items.forEach((d,i)=>d.classList.toggle('act',i===act));});
-  L.addEventListener('mousedown',e=>{const d=e.target.closest('[data-i]');if(d)pickIt(L._r[+d.dataset.i]);});
+  L.addEventListener('mousedown',e=>{const g=e.target.closest('[data-go]');if(g){e.preventDefault();L.classList.add('hidden');$('fxrEntry').click();return;}
+    const d=e.target.closest('[data-i]');if(d)pickIt(L._r[+d.dataset.i]);});
   inp.addEventListener('blur',()=>setTimeout(()=>L.classList.add('hidden'),150));
   /* 휴대폰에서 검색창이 화면 아래쪽이면 목록이 하단 메뉴·키보드에 가리지 않게 위로 올린다 */
   inp.addEventListener('focus',()=>setTimeout(()=>{const t=inp.getBoundingClientRect().top;if(innerWidth<=600&&t>innerHeight*.4)window.scrollTo({top:scrollY+t-90,behavior:'smooth'});},200));}
@@ -871,6 +887,7 @@ function paintPeak(){
    이벤트: visit, revisit_7d, calc_kr/us, view_peak/fx/rank, rank_more, detail_open, cur_usd/krw,
            alert_click, share_click, save_click, daily_click, duel_run,
            calc_more(대표 19종목 밖 종목 계산), search_none(검색 결과 없음, 화면 하나에 1번만),
+           search_us(미국 시세 연결 전 미국 종목을 찾음, 화면 하나에 1번만),
            nav_<화면>, fxr_entry_home, fxr_open, fxr_calc, fxr_mode_rate, fxr_return, fxr_alert_click, fxr_share */
 const GC_SITE='';
 if(GC_SITE){const sc=document.createElement('script');sc.async=true;sc.src='https://gc.zgo.at/count.js';sc.dataset.goatcounter=`https://${GC_SITE}.goatcounter.com/count`;sc.dataset.goatcounterSettings='{"no_onload":true}';document.head.appendChild(sc);}
@@ -955,11 +972,20 @@ const DAILY=[
  {s:'000660',y:3,t:'SK하이닉스를 3년 전에 샀다면?',ic:'💾'},
  {s:'AAPL',y:10,t:'애플을 10년 전에 샀다면?',ic:'🍎'},
  {s:'035720',y:5,t:'카카오를 5년 전에 샀다면?',ic:'💬'},
- {s:'373220',y:3,t:'LG에너지솔루션을 3년 전에 샀다면?',ic:'🔋'}
+ {s:'373220',y:3,t:'LG에너지솔루션을 3년 전에 샀다면?',ic:'🔋'},
+ {s:'005380',d:'2020-03-23',t:'현대차를 코로나 폭락 때 샀다면?',ic:'🚗'},
+ {s:'035420',y:10,t:'NAVER를 10년 전에 샀다면?',ic:'🔍'},
+ {s:'068270',y:10,t:'셀트리온을 10년 전에 샀다면?',ic:'💊'},
+ {s:'105560',y:5,t:'KB금융을 5년 전에 샀다면?',ic:'🏦'},
+ {s:'000270',y:3,t:'기아를 3년 전에 샀다면?',ic:'🚙'}
 ];
-/* 한국 시간 자정에 바뀌도록 KST 날짜 기준 */
-const todayPick=DAILY[Math.floor((Date.now()+9*3600000)/86400000)%DAILY.length];
-$('dailyTitle').textContent=todayPick.t;$('dailyIc').textContent=todayPick.ic;
+/* 한국 시간 자정에 바뀌도록 KST 날짜 기준. 미국 종목은 실제 시세가 그 날짜까지 있을 때만 넣는다 */
+let todayPick=null;
+function pickDaily(){
+  const L=DAILY.filter(x=>{const m=SYMBOLS.find(y=>y.s===x.s).m;if(m==='KR')return true;if(!usOn())return false;const f=PriceAPI.firstOf(x.s);return !!f&&f<=(x.d||yearsAgo(x.y));});
+  todayPick=L[Math.floor((Date.now()+9*3600000)/86400000)%L.length];
+  $('dailyTitle').textContent=todayPick.t;$('dailyIc').textContent=todayPick.ic;}
+pickDaily();
 function setMode(m){mode=m;[...$('mode').children].forEach(b=>b.classList.toggle('on',b.dataset.v===m));amtChips();}
 $('daily').addEventListener('click',()=>{track('daily_click');
   const x=SYMBOLS.find(y=>y.s===todayPick.s);setMode('amt');$('amt').value='10,000,000';
@@ -994,10 +1020,15 @@ $('savedList').addEventListener('click',e=>{
 });
 
 /* 종목 대결 */
-const dPick={A:{symbol:'NVDA',name:'엔비디아',market:'US'},B:{symbol:'005930',name:'삼성전자',market:'KR'}};
+/* 기본값은 국내 두 종목. 미국 시세가 연결되면(usOn) 사용자가 바꾸지 않았을 때만 엔비디아 대 삼성전자로 바꾼다 */
+const dPick={A:{symbol:'005930',name:'삼성전자',market:'KR'},B:{symbol:'000660',name:'SK하이닉스',market:'KR'}};let duelTouched=false;
 $('dA').value=dPick.A.name;$('dB').value=dPick.B.name;
-attachSearch($('dA'),$('dAL'),x=>{dPick.A=x;$('dA').value=x.name;},()=>{dPick.A=null;});
-attachSearch($('dB'),$('dBL'),x=>{dPick.B=x;$('dB').value=x.name;},()=>{dPick.B=null;});
+attachSearch($('dA'),$('dAL'),x=>{dPick.A=x;$('dA').value=x.name;},()=>{dPick.A=null;duelTouched=true;});
+attachSearch($('dB'),$('dBL'),x=>{dPick.B=x;$('dB').value=x.name;},()=>{dPick.B=null;duelTouched=true;});
+/* 시세 목록을 받은 뒤 미국 실제 시세가 있으면 미국 예시를 다시 켠다 */
+PriceAPI.ensure().then(()=>{if(!usOn())return;
+  renderChips();pickDaily();$('lead').innerHTML='종목과 날짜만 고르면 바로 계산해 드려요.<br>미국 주식은 환율까지 반영해 원화로 보여드립니다.';
+  if(!duelTouched&&PriceAPI.live('NVDA')){dPick.A={symbol:'NVDA',name:'엔비디아',market:'US'};dPick.B={symbol:'005930',name:'삼성전자',market:'KR'};$('dA').value=dPick.A.name;$('dB').value=dPick.B.name;}});
 $('dd0').min=$('dd1').min=PriceAPI.firstDate;$('dd0').max=$('dd1').max=today;$('dd0').value=yearsAgo(3);$('dd1').value=today;
 $('dAmt').addEventListener('input',()=>{const v=num($('dAmt').value);if(v>0)$('dAmt').value=Math.round(v).toLocaleString('ko-KR');});
 function dFail(m){$('dErr').textContent=m;$('dErr').classList.remove('hidden');}
