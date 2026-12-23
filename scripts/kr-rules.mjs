@@ -3,7 +3,7 @@
 
 // 판정 규칙 판. 규칙을 바꾸면 올린다. 과거 행사에도 같은 규칙을 적용하려면
 // 2027-01-29(KRX 종료) 전에는 처음부터 다시 받거나(backfill=kr), 저장해 둔 원자료로 다시 판정한다(node scripts/rejudge-kr.mjs --write)
-export const KR_RULES = 3;
+export const KR_RULES = 4;
 
 // 인적분할 신설 회사 찾기(2판 2026-12-22, 3판 2026-12-23). 2010~2026 과거 수집에서 우연히 같은 날 상장한 회사를 신설 회사로 잘못 붙인 7건
 // (CS홀딩스·두산 3종·하이소닉·KPX케미칼·한울앤제주)을 막으려고 아래 조건을 모두 본다.
@@ -16,6 +16,8 @@ export const KR_RULES = 3;
 // - 영문 두 글자 이상은 한글 읽기로도 이름을 비교한다(KCC 2020 → 케이씨씨글라스)
 // - 자사주에 신설 회사 주식을 주지 않으면 신설 주식 수가 자사주 몫만큼 적다(GS리테일 2024, 삼양홀딩스 2025, 한화 2026 보통주).
 //   신설 회사 1개이고 이름이 겹치며 모자란 몫이 15% 미만일 때만 받고, 주주 1주가 받은 몫(액면 비율 × 줄어든 비율)으로 계산한다
+// 4판(2026-12-24): 같은 날 행사가 있는 다른 회사(발행 회사 기준)와도 이름이 겹치는 신설 회사에는 자사주 보정을 하지 않는다.
+//   롯데 2017 분할합병에서 롯데칠성·롯데칠성우가 옛 롯데제과의 신설 회사(롯데제과)·롯데지주우를 자사주 보정으로 잘못 붙였다
 const KO_LETTER = { A: '에이', B: '비', C: '씨', D: '디', E: '이', F: '에프', G: '지', H: '에이치', I: '아이', J: '제이', K: '케이', L: '엘', M: '엠', N: '엔', O: '오', P: '피', Q: '큐', R: '알', S: '에스', T: '티', U: '유', V: '브이', W: '더블유', X: '엑스', Y: '와이', Z: '제트' };
 const koFlat = s => String(s || '').toUpperCase().replace(/[^0-9A-Z가-힣]/g, '').replace(/[A-Z]/g, ch => KO_LETTER[ch]);
 const latinRuns = s => (String(s || '').toUpperCase().match(/[A-Z]{2,}/g) || []).map(koFlat);
@@ -25,6 +27,7 @@ const related = (kidName, names) => {
   const k = grams(kidName), kf = koFlat(kidName), kr = latinRuns(kidName);
   return names.some(n => [...grams(n)].some(x => k.has(x)) || latinRuns(n).some(w => kf.includes(w)) || kr.some(w => koFlat(n).includes(w)));
 };
+const issuer = code => String(code).slice(0, 5); // 보통주·우선주는 코드 앞 5자리가 같다(000880 한화, 00088K 한화3우B)
 const shareClass = (code, name) => /0$/.test(code) ? 'C' : ((String(name || '').replace(/\(.*\)$/, '').match(/(\d?우[A-Z]?)$/) || [])[1] || 'P').replace(/^1우/, '우');
 const NICE = [1, 2, 2.5, 5, 10, 12.5, 20, 25, 50, 100];
 const niceDev = x => { let best = Infinity; if (x > 0) for (const n of NICE) best = Math.min(best, Math.abs(x / n - 1), Math.abs(x * n - 1)); return best; };
@@ -44,6 +47,8 @@ function findKids(e, born, evs) {
   const pc = shareClass(e.code, e.pname || e.rec.name), names = [e.pname, e.rec.name].filter(Boolean);
   const cand = born.filter(b => b.code !== e.code && b.shares > 0 && b.shares / prevShares <= 60 && shareClass(b.code, b.name) === pc).slice(0, 20);
   let best = null;
+  // 같은 날 행사가 있는 다른 회사와도 이름이 겹치면 어느 회사의 신설 회사인지 주식 수로 가릴 수 없다(그룹 재편 날)
+  const shared = b => (evs || []).some(o => issuer(o.code) !== issuer(e.code) && related(b.name, [o.pname, o.rec?.name].filter(Boolean)));
   const test = ks => {
     const k = ks.reduce((a, b) => a + b.shares / prevShares, 0), sum = rs + k;
     let dev = Math.min(niceDev(sum) < 0.003 ? niceDev(sum) : Infinity, rs < 0.999 && niceDev(k / (1 - rs)) < 0.005 ? niceDev(k / (1 - rs)) : Infinity), adj = null;
@@ -56,7 +61,7 @@ function findKids(e, born, evs) {
     }
     if (dev === Infinity) return;
     const named = ks.every(b => related(b.name, names));
-    if (adj !== null && !named) return;
+    if (adj !== null && (!named || shared(ks[0]))) return;
     if (!named && Math.abs(sum - 1) >= 0.001) return;
     // 같은 날 이름이 겹치는 신설 회사가 여럿이면 다 넣은 조합을 고른다(한 회사만으로도 액면 비율이 우연히 맞을 수 있어서)
     const score = (named ? 0 : 1) + dev - 0.01 * ks.length;
