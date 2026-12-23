@@ -20,6 +20,7 @@
 //       저장 형식: data/prices/<종목>.json {"symbol","market","source","updated","d":[날짜...],"c":[원래 종가...],"splits":[[날짜,배수]...]}
 // 분할은 가격을 고치지 않고 splits에만 적는다. 화면이 읽을 때 그 전 가격을 배수로 나눠 맞춘다.
 import { readFile, writeFile, mkdir, unlink, rm, rename } from 'node:fs/promises';
+import { KR_RULES, judge } from './kr-rules.mjs';
 import { existsSync } from 'node:fs';
 
 const SYMBOLS = [
@@ -236,37 +237,7 @@ const yesterday = addDays(today, -1);
 // 다시 받는 도중에도 화면은 기존 시세를 그대로 쓴다
 const KR_LIVE = `${DIR}/kr`, KR_BUILD = `${DIR}/kr-build`;
 const readJSON = async p => { try { return JSON.parse(await readFile(p, 'utf8')); } catch { return null; } };
-// 기업 행사 판정 규칙 판. 규칙을 바꾸면 올리고, 처음부터 다시 받아(backfill=kr) 과거 행사에도 같은 규칙을 적용한다
-const KR_RULES = 3;
-// 인적분할 신설 회사 찾기(2판 2026-12-22, 3판 2026-12-23). 2010~2026 과거 수집에서 우연히 같은 날 상장한 회사를 신설 회사로 잘못 붙인 7건
-// (CS홀딩스·두산 3종·하이소닉·KPX케미칼·한울앤제주)을 막으려고 아래 조건을 모두 본다.
-// 1) 같은 종류 주식: 보통주(코드 끝 0)는 보통주끼리, 우선주는 이름 끝(우·2우B…)이 같은 것끼리
-// 2) 주식 수가 맞는다: 남은 비율 + 신설 비율 합이 1·2·5·10…(존속·신설이 같은 비율로 액면을 나눔)이거나,
-//    존속 회사 주식이 줄었을 때(남은 비율 < 1) 신설 주식 수 ÷ 줄어든 비율이 액면 비율(1·2·2.5·5·10·12.5·20·25·50·100 또는 그 역수)
-// 3) 이름에 겹치는 두 글자가 있다. 이름이 달라도(NAVER→NHN엔터테인먼트, 신세계→이마트) 합이 1에 0.1% 안으로 맞으면 받는다
-// 3판에서 더한 것(2판 결과 점검에서 놓친 큰 종목 5건):
-// - 신설 회사 4개까지 본다(효성 2018: 효성중공업·효성티앤씨·효성첨단소재·효성화학)
-// - 영문 두 글자 이상은 한글 읽기로도 이름을 비교한다(KCC 2020 → 케이씨씨글라스)
-// - 자사주에 신설 회사 주식을 주지 않으면 신설 주식 수가 자사주 몫만큼 적다(GS리테일 2024, 삼양홀딩스 2025, 한화 2026 보통주).
-//   신설 회사 1개이고 이름이 겹치며 모자란 몫이 15% 미만일 때만 받고, 주주 1주가 받은 몫(액면 비율 × 줄어든 비율)으로 계산한다
-const KO_LETTER = { A: '에이', B: '비', C: '씨', D: '디', E: '이', F: '에프', G: '지', H: '에이치', I: '아이', J: '제이', K: '케이', L: '엘', M: '엠', N: '엔', O: '오', P: '피', Q: '큐', R: '알', S: '에스', T: '티', U: '유', V: '브이', W: '더블유', X: '엑스', Y: '와이', Z: '제트' };
-const koFlat = s => String(s || '').toUpperCase().replace(/[^0-9A-Z가-힣]/g, '').replace(/[A-Z]/g, ch => KO_LETTER[ch]);
-const latinRuns = s => (String(s || '').toUpperCase().match(/[A-Z]{2,}/g) || []).map(koFlat);
-const NAME_STOP = new Set(['홀딩', '딩스', '지주', '산업', '전자', '화학', '건설', '제약', '바이', '이오', '그룹', '코리', '리아', '테크', '인터', '에너', '너지', '시스', '스템', '통신', '금융', '증권', '보험', '은행', '케미', '미칼', '스팩', '기업', '인수', '목적', '글로', '로벌', '엔터', '테인', '인먼', '먼트', '반도', '도체', '소재', '머티', '리얼', '얼즈', '코퍼', '퍼레', '레이', '이션', '디스', '스커', '커버', '버리', '대한', '한국', '중공', '공업']);
-const grams = s => { const t = String(s || '').toUpperCase().replace(/\(.*\)$/, '').replace(/[^0-9A-Z가-힣]/g, '').replace(/[0-9]*우B?$/, ''); const g = new Set(); for (let i = 0; i + 2 <= t.length; i++) { const x = t.slice(i, i + 2); if (!NAME_STOP.has(x)) g.add(x); } return g; };
-const related = (kidName, names) => {
-  const k = grams(kidName), kf = koFlat(kidName), kr = latinRuns(kidName);
-  return names.some(n => [...grams(n)].some(x => k.has(x)) || latinRuns(n).some(w => kf.includes(w)) || kr.some(w => koFlat(n).includes(w)));
-};
-const shareClass = (code, name) => /0$/.test(code) ? 'C' : ((String(name || '').replace(/\(.*\)$/, '').match(/(\d?우[A-Z]?)$/) || [])[1] || 'P').replace(/^1우/, '우');
-const NICE = [1, 2, 2.5, 5, 10, 12.5, 20, 25, 50, 100];
-const niceDev = x => { let best = Infinity; if (x > 0) for (const n of NICE) best = Math.min(best, Math.abs(x / n - 1), Math.abs(x * n - 1)); return best; };
-const NICE_ALL = [...NICE, ...NICE.slice(1).map(n => 1 / n)];
-// 분할·병합 배수는 상장 주식 수 비율로 정한다. 기준가는 호가 단위로 반올림돼 5가 4.99처럼 나오기 때문(NAVER 2018, 카카오 2021).
-// 주식 수 비율이 분할·병합에 쓰는 비율(2~100배, 1/2~1/100, 분모·분자 5 이하 분수)에 0.1% 안으로 맞을 때만 쓰고, 아니면 거래소 기준가 비율을 그대로 쓴다
-// (같은 날 전환사채 주식 등이 함께 상장되면 주식 수 비율이 5.09처럼 어긋나므로 그때는 기준가 비율 5가 맞다)
-const SPLIT_FRACS = (() => { const c = []; for (let n = 2; n <= 100; n++) c.push(n, 1 / n); for (let p = 1; p <= 5; p++) for (let q = 2; q <= 5; q++) if (p % q) c.push(p / q); return c; })();
-const simpleFrac = x => { let best = null, bd = 0.001; for (const v of SPLIT_FRACS) { const dv = Math.abs(x / v - 1); if (dv < bd) { best = v; bd = dv; } } return best; };
+// 기업 행사 판정 규칙(KR_RULES, 인적분할 신설 회사 찾기, 분할 배수)은 scripts/kr-rules.mjs에 있다(다시 판정 스크립트와 같이 씀)
 // 2026-12-21까지 쓰던 9종목 파일(data/prices/<종목>.json). 전 종목 과거 수집이 끝나면 지운다
 const KR_LEGACY = ['005930', '000660', '373220', '005380', '000270', '035420', '035720', '068270', '105560'];
 const SRC_KRX = '한국거래소(KRX) OPEN API', SRC_FSC = '금융위원회 주식시세정보(공공데이터포털)';
@@ -336,43 +307,6 @@ async function updateKR(src) {
   if (!fresh && rulesFrom < KR_RULES && !building) console.warn(`  과거 기업 행사는 규칙 ${rulesFrom}판으로 판정됨(지금 ${KR_RULES}판). backfill=kr로 다시 받으면 같은 규칙이 적용된다`);
   const track = code => !universe || universe.has(code);
 
-  // 그날 새로 상장한 종목 중 인적분할 신설 회사를 찾는다(조건은 위 NAME_STOP 설명). 맞는 조합이 여럿이면 이름이 겹치는 쪽, 그다음 오차가 작은 쪽
-  const findKids = (e, born) => {
-    const { prevShares, rs } = e;
-    if (!(prevShares > 0)) return null;
-    const pc = shareClass(e.code, e.pname || e.rec.name), names = [e.pname, e.rec.name].filter(Boolean);
-    const cand = born.filter(b => b.code !== e.code && b.shares > 0 && b.shares / prevShares <= 60 && shareClass(b.code, b.name) === pc).slice(0, 20);
-    let best = null;
-    const test = ks => {
-      const k = ks.reduce((a, b) => a + b.shares / prevShares, 0), sum = rs + k;
-      let dev = Math.min(niceDev(sum) < 0.003 ? niceDev(sum) : Infinity, rs < 0.999 && niceDev(k / (1 - rs)) < 0.005 ? niceDev(k / (1 - rs)) : Infinity), adj = null;
-      if (dev === Infinity && ks.length === 1 && rs < 0.999 && Math.abs(e.rp / rs - 1) >= 0.02) {
-        // 자사주 몫이 빠진 경우: 신설 주식 수 ÷ 줄어든 비율이 액면 비율보다 조금(15% 미만) 작다. 그 액면 비율로 주주 1주의 몫을 정한다
-        // (기준가 비율이 주식 수 비율과 같으면 그냥 주식 병합이라 보지 않는다: 같은 날 계열사가 상장해도 붙이지 않게)
-        const q = k / (1 - rs); let m = null;
-        for (const n of NICE_ALL) if (n >= q * 1.0005 && n * 0.85 <= q && (m === null || n < m)) m = n;
-        if (m !== null) { adj = m * (1 - rs); dev = 0.01 + (1 - q / m); }
-      }
-      if (dev === Infinity) return;
-      const named = ks.every(b => related(b.name, names));
-      if (adj !== null && !named) return;
-      if (!named && Math.abs(sum - 1) >= 0.001) return;
-      // 같은 날 이름이 겹치는 신설 회사가 여럿이면 다 넣은 조합을 고른다(한 회사만으로도 액면 비율이 우연히 맞을 수 있어서)
-      const score = (named ? 0 : 1) + dev - 0.01 * ks.length;
-      if (!best || score < best.score) best = { ks: adj !== null ? [{ ...ks[0], adj }] : ks, score };
-    };
-    for (let i = 0; i < cand.length; i++) {
-      test([cand[i]]);
-      for (let j = i + 1; j < cand.length; j++) {
-        test([cand[i], cand[j]]);
-        for (let k = j + 1; k < cand.length; k++) {
-          test([cand[i], cand[j], cand[k]]);
-          for (let l = k + 1; l < cand.length; l++) test([cand[i], cand[j], cand[k], cand[l]]);
-        }
-      }
-    }
-    return best ? best.ks : null;
-  };
   const TAG = { R: '권리락', S: '분할·병합', D: '인적분할', X: '확인 필요' };
   const processDay = (day, byCode) => {
     const idx = days.length; days.push(day);
@@ -397,19 +331,9 @@ async function updateKR(src) {
     if (!raw.from) raw.from = day;
     if (evs.length) raw.days[day] = { e: evs.map(e => [e.code, e.pname, e.r.name, e.prev, e.r.close, e.r.chg, e.prevShares, e.r.shares]), b: born.map(r => [r.code, r.name, r.shares, r.close]) };
     for (const e of evs) {
-      let ratio = e.rp, type = 'R', note = '';
-      if (Math.abs(e.rs - 1) >= 0.003) {
-        // 인적분할을 먼저 본다(신설 회사 조건이 엄격해서 우연히 맞을 일이 드물다). 그다음 분할·병합, 둘 다 아니면 확인 필요
-        const kids = findKids(e, born);
-        if (kids) {
-          const per = k => k.adj ?? k.shares / e.prevShares;
-          ratio = e.rs + kids.reduce((a, k) => a + per(k) * k.close / e.r.close, 0);
-          type = 'D'; note = kids.map(k => `${k.name} ${+per(k).toFixed(6)}주`).join(', ');
-          if (kids[0].adj != null) console.log(`  ${e.code} ${day}: 신설 주식 수 ${+(kids[0].shares / e.prevShares).toFixed(6)}주가 액면 비율보다 적어 자사주 몫 제외로 보고 ${+kids[0].adj.toFixed(6)}주로 계산`);
-        } else if (Math.abs(e.rp / e.rs - 1) < 0.02) { type = 'S'; const f = simpleFrac(e.rs); if (f) ratio = f; }
-        else type = 'X';
-      }
-      ratio = +ratio.toFixed(6); nEv++;
+      const { ratio, type, note, log } = judge(e, born, evs);
+      if (log) console.log(`  ${e.code} ${day}: ${log}`);
+      nEv++;
       e.rec.sp.push(note ? [day, ratio, type, note] : [day, ratio, type]);
       (type === 'X' ? console.warn : console.log)(`  ${e.code} ${e.rec.name} ${day} ${TAG[type]}: 전날 ${e.prev} · 기준가 ${e.base} · 주식 수 ×${e.rs.toFixed(4)} → 배수 ${ratio}${note ? ` (${note})` : ''}`);
     }
