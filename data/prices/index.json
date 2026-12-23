@@ -1,15 +1,15 @@
 {
  "symbols": {},
- "updated": "2026-12-23T12:14:55.040Z",
+ "updated": "2026-12-23T19:11:13.110Z",
  "kr": {
   "v": 2,
-  "rules": 2,
+  "rules": 3,
   "list": "kr/list.json",
   "days": "kr/days.json",
   "n": 2774,
   "first": "2010-01-04",
   "last": "2026-12-22",
   "source": "한국거래소(KRX) OPEN API",
-  "updated": "2026-12-23T12:14:54.358Z"
+  "updated": "2026-12-23T19:11:12.023Z"
  }
 }
